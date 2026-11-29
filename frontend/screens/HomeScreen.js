@@ -10,12 +10,15 @@ import {
   Animated,
   ActivityIndicator,
   RefreshControl,
+  TextInput,
 } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Search,
+  ChevronLeft,
+  X,
   ChevronRight,
   Home,
   MessageCircle,
@@ -29,8 +32,8 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { apiFetch } from '../utils/api';
-import ProfileModal from '../components/ProfileModal';
-import ClinicDetailModal from '../components/ClinicDetailModal';
+import ProfileModal from './clinic/ProfileModal';
+import ClinicDetailModal from './clinic/ClinicDetailModal';
 
 const BLUE = '#0083CA';
 
@@ -181,6 +184,14 @@ export default function HomeScreen({ onLogout }) {
   const [refreshingClinics, setRefreshingClinics] = useState(false);
   const [clinicsError, setClinicsError] = useState(null);
 
+  const [searchVisible, setSearchVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState(null);
+  const [recentSearches, setRecentSearches] = useState(['Denta Plus', 'Tish tozalash']);
+
   // ======================================
   // CLINICS API
   // ======================================
@@ -289,6 +300,63 @@ export default function HomeScreen({ onLogout }) {
   );
 
   // ======================================
+  // SEARCH
+  // ======================================
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 300);
+
+    return () => {
+      clearTimeout(handler);
+    };
+  }, [searchQuery]);
+
+  useEffect(() => {
+    const fetchSearchResults = async () => {
+      if (!debouncedQuery.trim()) {
+        setSearchResults([]);
+        setSearchError(null);
+        return;
+      }
+
+      setSearchLoading(true);
+      setSearchError(null);
+
+      try {
+        console.log('HOME_SCREEN: qidiruv natijalari so‘ralmoqda (/clinics/search)...');
+        const response = await apiFetch(
+          `/clinics/search?q=${encodeURIComponent(debouncedQuery)}`
+        );
+        console.log('HOME_SCREEN: /clinics/search status:', response?.status);
+
+        if (!response.ok) {
+          throw new Error(
+            `Qidiruv natijalarini yuklashda xatolik (${response.status})`
+          );
+        }
+
+        const data = await response.json();
+        console.log('HOME_SCREEN: muvaffaqiyatli qidiruv natijalari yuklandi');
+
+        setSearchResults(
+          Array.isArray(data) ? data : Array.isArray(data?.clinics) ? data.clinics : []
+        );
+      } catch (error) {
+        console.error('HOME_SCREEN: fetchSearchResults xatosi:', error?.message || error);
+        setSearchError(
+          error.message || 'Qidiruv natijalarini yuklashda xatolik yuz berdi'
+        );
+      } finally {
+        setSearchLoading(false);
+      }
+    };
+
+    fetchSearchResults();
+  }, [debouncedQuery]);
+
+  // ======================================
   // FILTERS
   // ======================================
 
@@ -331,6 +399,26 @@ export default function HomeScreen({ onLogout }) {
   const handleProfileClose = () => {
     setProfileVisible(false);
     setSelectedTab(previousTab.current);
+  };
+
+  const closeSearch = () => {
+    setSearchVisible(false);
+    setSearchQuery('');
+    setDebouncedQuery('');
+    setSearchResults([]);
+    setSearchError(null);
+  };
+
+  const startSearch = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return;
+
+    setSearchQuery(text);
+    setDebouncedQuery(text);
+    setRecentSearches((prev) => [
+      text,
+      ...prev.filter((item) => item !== text),
+    ].slice(0, 4));
   };
 
   // ======================================
@@ -379,6 +467,7 @@ export default function HomeScreen({ onLogout }) {
         <TouchableOpacity
           activeOpacity={0.8}
           style={styles.searchContainer}
+          onPress={() => setSearchVisible(true)}
         >
           <Search
             color="#94A3B8"
@@ -592,6 +681,154 @@ export default function HomeScreen({ onLogout }) {
         clinic={selectedClinic}
       />
 
+      {/* SEARCH SCREEN */}
+
+      {searchVisible && (
+        <View style={styles.searchScreen}>
+          <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+          <View style={[styles.searchHeader, { paddingTop: insets.top + 12 }]}>
+            <View style={styles.searchTitleRow}>
+              <TouchableOpacity
+                style={styles.searchBackButton}
+                onPress={closeSearch}
+              >
+                <ChevronLeft size={24} color="#0F172A" />
+              </TouchableOpacity>
+              <Text style={styles.searchTitle}>Qidiruv</Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={closeSearch}
+              >
+                <Text style={styles.searchClearText}>Bekor</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.searchInputContainer, searchQuery.length > 0 && styles.searchInputActive]}>
+              <Search size={20} color="#0083CA" />
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Klinika yoki xizmat qidirish"
+                placeholderTextColor="#94A3B8"
+                style={styles.searchInput}
+                autoFocus
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => {
+                  setSearchQuery('');
+                  setDebouncedQuery('');
+                  setSearchResults([]);
+                  setSearchError(null);
+                }}>
+                  <X size={19} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          <ScrollView style={styles.searchBody} keyboardShouldPersistTaps="handled">
+            {!searchQuery.trim() ? (
+              <View>
+                {recentSearches.length > 0 && (
+                  <View style={styles.searchSection}>
+                    <View style={styles.searchSectionHeader}>
+                      <Text style={styles.searchSectionTitle}>Songgi qidiruvlar</Text>
+                      <TouchableOpacity onPress={() => setRecentSearches([])}>
+                        <Text style={styles.searchSectionAction}>Tozalash</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.recentRow}>
+                      {recentSearches.map((item) => (
+                        <TouchableOpacity
+                          key={item}
+                          style={styles.recentChip}
+                          onPress={() => startSearch(item)}
+                        >
+                          <Text style={styles.recentText}>{item}</Text>
+                          <X size={14} color="#94A3B8" />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.searchSection}>
+                  <Text style={styles.searchSectionTitle}>Ommabop xizmatlar</Text>
+                  {[
+                    ['Tish tozalash', 'TA'],
+                    ['Implant', '+'],
+                    ['Plomba', '◉'],
+                    ['Ortodont', '☺'],
+                  ].map(([name, mark]) => (
+                    <TouchableOpacity
+                      key={name}
+                      style={styles.popularServiceRow}
+                      onPress={() => startSearch(name)}
+                    >
+                      <View style={styles.serviceIcon}><Text style={styles.serviceIconText}>{mark}</Text></View>
+                      <Text style={styles.popularServiceText}>{name}</Text>
+                      <Text style={styles.serviceArrow}>↗</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.searchSection}>
+                <View style={styles.searchSectionHeader}>
+                  <Text style={styles.searchSectionTitle}>Qidiruv natijalari</Text>
+                  {!searchLoading && (
+                    <Text style={styles.searchSectionAction}>{searchResults.length} ta klinika</Text>
+                  )}
+                </View>
+
+                {searchLoading ? (
+                  <View style={styles.searchStatus}><ActivityIndicator color={BLUE} /></View>
+                ) : searchError ? (
+                  <View style={styles.searchStatus}><Text style={styles.errorText}>{searchError}</Text></View>
+                ) : searchResults.length === 0 ? (
+                  <View style={styles.searchStatus}><Text style={styles.statusText}>Natija topilmadi</Text></View>
+                ) : searchResults.map((clinic) => (
+                  <TouchableOpacity
+                    key={clinic.id || clinic.name}
+                    style={styles.searchClinicCard}
+                    onPress={() => {
+                      setRecentSearches((prev) => [searchQuery, ...prev.filter((item) => item !== searchQuery)].slice(0, 4));
+                      setSelectedClinic(clinic);
+                      setClinicDetailVisible(true);
+                      setSearchVisible(false);
+                    }}
+                  >
+                    {clinic.logo_url ? (
+                      <Image source={{ uri: clinic.logo_url }} style={styles.searchClinicLogo} />
+                    ) : (
+                      <LinearGradient
+                        colors={[clinic.gradient_start || '#43BCEB', clinic.gradient_end || '#0083CA']}
+                        style={styles.searchClinicLogo}
+                      >
+                        <Text style={styles.searchLogoText}>{clinic.name?.[0]?.toUpperCase() || 'K'}</Text>
+                      </LinearGradient>
+                    )}
+                    <View style={styles.searchClinicInfo}>
+                      <View style={styles.searchClinicTop}>
+                        <Text numberOfLines={1} style={styles.searchClinicName}>{clinic.name}</Text>
+                        {clinic.rating != null && (
+                          <View style={styles.searchRating}><Star size={13} color="#0083CA" fill="#0083CA" /><Text style={styles.searchRatingText}>{Number(clinic.rating).toFixed(1)}</Text></View>
+                        )}
+                      </View>
+                      <Text numberOfLines={1} style={styles.searchClinicAddress}>{clinic.address || 'Manzil mavjud emas'}</Text>
+                      {clinic.patients_served != null && (
+                        <Text style={styles.searchPatients}>{clinic.patients_served} ta bemor xizmat oldi</Text>
+                      )}
+                      <View style={styles.searchClinicMeta}><MapPin size={12} color="#64748B" /><Text style={styles.searchMetaText}>Toshkent bo'yicha natijalar</Text></View>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      )}
     </View>
   );
 }
@@ -671,10 +908,76 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  // CONTENT
+  searchScreen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 100,
+    elevation: 100,
+    backgroundColor: '#FFFFFF',
+  },
 
-  contentArea: {
+  searchHeader: {
+    paddingHorizontal: 20,
+    paddingBottom: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+
+  searchTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+
+  searchTitle: {
+    color: '#0F172A',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+
+  searchClearText: {
+    color: BLUE,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+
+  searchInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+
+  searchInputActive: {
+    borderColor: BLUE,
+  },
+
+  searchInput: {
     flex: 1,
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '400',
+    paddingVertical: 0,
+  },
+
+  searchBody: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+
+  searchBackButton: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
   },
 
   // FILTERS
@@ -966,4 +1269,245 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  // SEARCH SCREEN
+
+  searchScreen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 100,
+    elevation: 100,
+    backgroundColor: '#FFFFFF',
+  },
+
+  searchHeader: {
+    paddingHorizontal: 20,
+    paddingBottom: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+
+  searchTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+
+  searchTitle: {
+    color: '#0F172A',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+
+  searchClearText: {
+    color: BLUE,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+
+  searchInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+
+  searchInputActive: {
+    borderColor: BLUE,
+  },
+
+  searchInput: {
+    flex: 1,
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '400',
+    paddingVertical: 0,
+  },
+
+  searchBody: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+
+  searchBackButton: {
+    width: 40,
+    height: 40,
+    justifyContent: 'center',
+  },
+
+  searchSection: {
+    paddingTop: 20,
+    paddingBottom: 8,
+  },
+
+  searchSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+
+  searchSectionTitle: {
+    color: '#0F172A',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+
+  searchSectionAction: {
+    color: BLUE,
+    fontSize: 12,
+  },
+
+  recentRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+
+  recentChip: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 18,
+    paddingHorizontal: 12,
+  },
+
+  recentText: {
+    color: '#334155',
+    fontSize: 13,
+  },
+
+  popularServiceRow: {
+    height: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  serviceIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EFF9FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+
+  serviceIconText: {
+    color: BLUE,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+
+  popularServiceText: {
+    flex: 1,
+    color: '#334155',
+    fontSize: 14,
+  },
+
+  serviceArrow: {
+    color: '#334155',
+    fontSize: 18,
+  },
+
+  searchStatus: {
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+
+  searchClinicCard: {
+    minHeight: 112,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#EDF2F7',
+    padding: 14,
+    marginBottom: 12,
+  },
+
+  searchClinicLogo: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  searchLogoText: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '700',
+  },
+
+  searchClinicInfo: {
+    flex: 1,
+    marginLeft: 13,
+  },
+
+  searchClinicTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  searchClinicName: {
+    flex: 1,
+    color: '#0F172A',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+
+  searchRating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+
+  searchRatingText: {
+    color: '#334155',
+    fontSize: 12,
+  },
+
+  searchClinicAddress: {
+    color: '#64748B',
+    fontSize: 12,
+    marginTop: 5,
+  },
+
+  searchPatients: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 4,
+  },
+
+  searchClinicMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 5,
+  },
+
+  searchMetaText: {
+    color: '#64748B',
+    fontSize: 11,
+  },
+
 });
+
+
+
+
+
+
+

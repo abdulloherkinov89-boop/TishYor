@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -9,7 +9,6 @@ import {
   StatusBar,
   Animated,
   RefreshControl,
-  ActivityIndicator,
 } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,8 +26,9 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { apiFetch } from '../utils/api';
-import ProfileModal from '../components/ProfileModal';
-import ClinicDetailModal from '../components/ClinicDetailModal';
+import ProfileModal from './clinic/ProfileModal';
+import ClinicDetailModal from './clinic/ClinicDetailModal';
+import SearchScreen from './SearchScreen';
 
 const BLUE = '#0083CA';
 
@@ -39,11 +39,43 @@ const FILTERS = [
   'Ochiq hozir',
 ];
 
+
+// ======================================
+// THEME (yorug')
+// ======================================
+
+const LIGHT = {
+  bg: '#F8FAFC',
+  header: '#FFFFFF',
+  headerBorder: '#F1F5F9',
+  text: '#0F172A',
+  sub: '#64748B',
+  muted: '#94A3B8',
+  searchBg: '#F1F5F9',
+  chipBg: '#FFFFFF',
+  chipBorder: '#E2E8F0',
+  card: '#FFFFFF',
+  cardBorder: '#E9EFF5',
+  skeleton: '#E2E8F0',
+  navBg: '#FFFFFF',
+  navBorder: '#F1F5F9',
+  activeTabBg: '#E0F2FE',
+  accent: BLUE,
+  green: '#16A34A',
+  shadowOpacity: 0.035,
+};
+
+function useTheme() {
+  const styles = useMemo(() => createStyles(LIGHT), []);
+  return { t: LIGHT, styles };
+}
+
 // ======================================
 // TAB BUTTON
 // ======================================
 
 function TabButton({ icon: Icon, label, isActive, onPress, onLayout }) {
+  const { t, styles } = useTheme();
   return (
     <TouchableOpacity
       activeOpacity={0.8}
@@ -53,11 +85,11 @@ function TabButton({ icon: Icon, label, isActive, onPress, onLayout }) {
     >
       {isActive ? (
         <View style={styles.activeTab}>
-          <Icon size={20} color={BLUE} />
+          <Icon size={20} color={t.accent} />
           <Text style={styles.activeTabText}>{label}</Text>
         </View>
       ) : (
-        <Icon size={21} color="#94A3B8" />
+        <Icon size={21} color={t.muted} />
       )}
     </TouchableOpacity>
   );
@@ -68,36 +100,40 @@ function TabButton({ icon: Icon, label, isActive, onPress, onLayout }) {
 // ======================================
 
 function SkeletonClinicCard() {
-  const opacity = useRef(new Animated.Value(0.3)).current;
+  const { t, styles } = useTheme();
+  const bar = t.skeleton;
+  const opacity = useRef(new Animated.Value(0.45)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
-          toValue: 0.7,
+          toValue: 1,
           duration: 800,
           useNativeDriver: true,
         }),
         Animated.timing(opacity, {
-          toValue: 0.3,
+          toValue: 0.45,
           duration: 800,
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [opacity]);
 
   return (
     <Animated.View style={[styles.clinicCard, { opacity }]}>
-      <View style={[styles.logoContainer, { backgroundColor: '#E2E8F0', borderRadius: 13 }]} />
+      <View style={[styles.logoContainer, { backgroundColor: bar, borderRadius: 13 }]} />
       <View style={styles.clinicInfo}>
         <View style={styles.clinicTopRow}>
-          <View style={{ width: '50%', height: 12, backgroundColor: '#E2E8F0', borderRadius: 6 }} />
-          <View style={{ width: 30, height: 12, backgroundColor: '#E2E8F0', borderRadius: 6 }} />
+          <View style={{ width: '55%', height: 11, backgroundColor: bar, borderRadius: 6 }} />
+          <View style={{ width: 30, height: 11, backgroundColor: bar, borderRadius: 6 }} />
         </View>
-        <View style={{ width: '70%', height: 10, backgroundColor: '#E2E8F0', borderRadius: 5, marginBottom: 6 }} />
-        <View style={{ width: '40%', height: 10, backgroundColor: '#E2E8F0', borderRadius: 5, marginBottom: 8 }} />
-        <View style={{ width: '60%', height: 9, backgroundColor: '#E2E8F0', borderRadius: 4 }} />
+        <View style={{ width: '85%', height: 9, backgroundColor: bar, borderRadius: 5, marginBottom: 7 }} />
+        <View style={{ width: '45%', height: 9, backgroundColor: bar, borderRadius: 5, marginBottom: 9 }} />
+        <View style={{ width: '38%', height: 8, backgroundColor: bar, borderRadius: 4 }} />
       </View>
     </Animated.View>
   );
@@ -108,6 +144,7 @@ function SkeletonClinicCard() {
 // ======================================
 
 function ClinicCard({ clinic, onPress }) {
+  const { t, styles } = useTheme();
   const gradientStart = clinic.gradient_start || '#43BCEB';
   const gradientEnd = clinic.gradient_end || '#0083CA';
   const hasRating = clinic.rating != null && !isNaN(Number(clinic.rating)) && Number(clinic.rating) > 0;
@@ -146,7 +183,7 @@ function ClinicCard({ clinic, onPress }) {
             {clinic.name}
           </Text>
           <View style={styles.ratingContainer}>
-            <Star size={14} color={BLUE} fill={hasRating ? BLUE : 'none'} />
+            <Star size={14} color={t.accent} fill={hasRating ? t.accent : 'none'} />
             <Text style={styles.ratingText}>
               {hasRating ? Number(clinic.rating).toFixed(1) : 'Yangi'}
             </Text>
@@ -187,6 +224,7 @@ function ClinicCard({ clinic, onPress }) {
 // ======================================
 
 export default function HomeScreen({ onLogout }) {
+  const { t, styles } = useTheme();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
@@ -204,6 +242,9 @@ export default function HomeScreen({ onLogout }) {
 
   const [selectedClinic, setSelectedClinic] = useState(null);
   const [clinicDetailVisible, setClinicDetailVisible] = useState(false);
+
+  // YANGI: qidiruv ekrani holati
+  const [searchVisible, setSearchVisible] = useState(false);
 
   const [clinics, setClinics] = useState([]);
   const [loadingClinics, setLoadingClinics] = useState(true);
@@ -301,6 +342,14 @@ export default function HomeScreen({ onLogout }) {
     setSelectedTab(previousTab.current);
   };
 
+  // YANGI: qidiruvdan klinika tanlanganda
+  const handleSelectFromSearch = (clinic) => {
+    setSearchVisible(false);
+    setSelectedClinic(clinic);
+    // iOS da ikki modal bir vaqtda almashmasligi uchun biroz kutamiz
+    setTimeout(() => setClinicDetailVisible(true), 350);
+  };
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -321,9 +370,13 @@ export default function HomeScreen({ onLogout }) {
           </TouchableOpacity>
         </View>
 
-        {/* SEARCH */}
-        <TouchableOpacity activeOpacity={0.8} style={styles.searchContainer}>
-          <Search color="#94A3B8" size={19} />
+        {/* SEARCH (bosilganda qidiruv ekrani ochiladi) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={styles.searchContainer}
+          onPress={() => setSearchVisible(true)}
+        >
+          <Search color={t.muted} size={19} />
           <Text style={styles.searchPlaceholder}>Klinika yoki xizmat qidirish</Text>
         </TouchableOpacity>
       </View>
@@ -338,8 +391,9 @@ export default function HomeScreen({ onLogout }) {
             <RefreshControl
               refreshing={refreshingClinics}
               onRefresh={() => fetchClinics(true)}
-              tintColor={BLUE}
-              colors={[BLUE]}
+              tintColor={t.accent}
+              colors={[t.accent]}
+              progressBackgroundColor={t.card}
             />
           }
         >
@@ -374,13 +428,13 @@ export default function HomeScreen({ onLogout }) {
                 onPress={() => navigation.navigate('Clinics')}
               >
                 <Text style={styles.seeAllText}>Barchasi</Text>
-                <ChevronRight color={BLUE} size={17} />
+                <ChevronRight color={t.accent} size={17} />
               </TouchableOpacity>
             </View>
 
-            {loadingClinics ? (
+            {loadingClinics || refreshingClinics ? (
               <View style={styles.cardsList}>
-                <ActivityIndicator size="large" color={BLUE} />
+                <SkeletonClinicCard />
                 <SkeletonClinicCard />
                 <SkeletonClinicCard />
                 <SkeletonClinicCard />
@@ -451,6 +505,14 @@ export default function HomeScreen({ onLogout }) {
         onLogout={onLogout}
       />
 
+      {/* SEARCH SCREEN (YANGI) */}
+      <SearchScreen
+        visible={searchVisible}
+        onClose={() => setSearchVisible(false)}
+        clinics={clinics}
+        onSelectClinic={handleSelectFromSearch}
+      />
+
       {/* CLINIC DETAIL MODAL */}
       <ClinicDetailModal
         visible={clinicDetailVisible}
@@ -461,87 +523,89 @@ export default function HomeScreen({ onLogout }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
+function createStyles(t) {
+  return StyleSheet.create({
+  container: { flex: 1, backgroundColor: t.bg },
   header: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: t.header,
     paddingHorizontal: 20,
     paddingBottom: 18,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: t.headerBorder,
   },
   profileSection: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 },
-  greetingText: { color: '#64748B', fontSize: 13 },
-  userNameText: { color: '#0F172A', fontSize: 19, fontWeight: '700', marginTop: 3 },
-  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: BLUE, justifyContent: 'center', alignItems: 'center' },
+  greetingText: { color: t.sub, fontSize: 13 },
+  userNameText: { color: t.text, fontSize: 19, fontWeight: '700', marginTop: 3 },
+  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: t.accent, justifyContent: 'center', alignItems: 'center' },
   avatarText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F5F9', borderRadius: 14, paddingHorizontal: 14, height: 46, gap: 10 },
-  searchPlaceholder: { color: '#94A3B8', fontSize: 13 },
+  searchContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: t.searchBg, borderRadius: 14, paddingHorizontal: 14, height: 46, gap: 10 },
+  searchPlaceholder: { color: t.muted, fontSize: 13 },
   contentArea: { flex: 1 },
   filtersSection: { marginTop: 18 },
   filtersContent: { paddingHorizontal: 16, gap: 7 },
-  filterChip: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0' },
-  filterChipActive: { backgroundColor: BLUE, borderColor: BLUE },
-  filterText: { color: '#64748B', fontSize: 11, fontWeight: '500' },
+  filterChip: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20, backgroundColor: t.chipBg, borderWidth: 1, borderColor: t.chipBorder },
+  filterChipActive: { backgroundColor: t.accent, borderColor: t.accent },
+  filterText: { color: t.sub, fontSize: 11, fontWeight: '500' },
   filterTextActive: { color: '#FFFFFF', fontWeight: '600' },
   clinicsSection: { marginTop: 23, paddingHorizontal: 16 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
-  sectionTitle: { color: '#0F172A', fontSize: 17, fontWeight: '700' },
+  sectionTitle: { color: t.text, fontSize: 17, fontWeight: '700' },
   seeAllButton: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  seeAllText: { color: BLUE, fontSize: 13, fontWeight: '600' },
+  seeAllText: { color: t.accent, fontSize: 13, fontWeight: '600' },
   cardsList: { flexDirection: 'column' },
   clinicCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: t.card,
     borderRadius: 17,
     borderWidth: 1,
-    borderColor: '#E9EFF5',
+    borderColor: t.cardBorder,
     padding: 10,
     marginBottom: 10,
     gap: 11,
     shadowColor: '#64748B',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.035,
+    shadowOpacity: t.shadowOpacity,
     shadowRadius: 5,
     elevation: 1,
   },
   logoContainer: { position: 'relative', width: 53, height: 53 },
   clinicLogo: { width: 53, height: 53, borderRadius: 13, justifyContent: 'center', alignItems: 'center' },
   logoText: { color: '#FFFFFF', fontSize: 22, fontWeight: '700' },
-  onlineBadge: { position: 'absolute', bottom: -2, right: -2, width: 11, height: 11, borderRadius: 6, backgroundColor: '#22C55E', borderWidth: 2, borderColor: '#FFFFFF' },
+  onlineBadge: { position: 'absolute', bottom: -2, right: -2, width: 11, height: 11, borderRadius: 6, backgroundColor: '#22C55E', borderWidth: 2, borderColor: t.card },
   clinicInfo: { flex: 1, justifyContent: 'center' },
-  clinicTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3 },
-  clinicName: { flex: 1, color: '#0F172A', fontSize: 13, fontWeight: '700', marginRight: 5 },
+  clinicTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  clinicName: { flex: 1, color: t.text, fontSize: 13, fontWeight: '700', marginRight: 5 },
   ratingContainer: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  ratingText: { color: BLUE, fontSize: 11, fontWeight: '700' },
-  clinicAddress: { color: '#64748B', fontSize: 10, marginBottom: 3 },
-  patientsText: { color: '#94A3B8', fontSize: 9, marginBottom: 4 },
+  ratingText: { color: t.accent, fontSize: 11, fontWeight: '700' },
+  clinicAddress: { color: t.sub, fontSize: 10, marginBottom: 3 },
+  patientsText: { color: t.muted, fontSize: 9, marginBottom: 4 },
   clinicBottomRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  distanceText: { color: '#64748B', fontSize: 9 },
-  dot: { width: 3, height: 3, borderRadius: 2, backgroundColor: '#94A3B8' },
+  distanceText: { color: t.sub, fontSize: 9 },
+  dot: { width: 3, height: 3, borderRadius: 2, backgroundColor: t.muted },
   openStatus: { flexDirection: 'row', alignItems: 'center' },
-  openStatusText: { color: '#16A34A', fontSize: 12, fontWeight: '600' },
-  workingHours: { color: '#16A34A', fontSize: 9 },
+  openStatusText: { color: t.green, fontSize: 12, fontWeight: '600' },
+  workingHours: { color: t.green, fontSize: 9 },
   statusContainer: { paddingVertical: 40, alignItems: 'center', justifyContent: 'center' },
-  statusText: { color: '#64748B', fontSize: 13, marginTop: 10, textAlign: 'center' },
+  statusText: { color: t.sub, fontSize: 13, marginTop: 10, textAlign: 'center' },
   errorText: { color: '#EF4444', fontSize: 13, marginBottom: 12, textAlign: 'center' },
-  retryButton: { backgroundColor: BLUE, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 12 },
+  retryButton: { backgroundColor: t.accent, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 12 },
   retryButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   placeholderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  placeholderText: { color: '#94A3B8', fontSize: 15 },
+  placeholderText: { color: t.muted, fontSize: 15 },
   navbar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: t.navBg,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: t.navBorder,
     paddingTop: 10,
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38 },
-  activeTab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#E0F2FE', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, gap: 6 },
-  activeTabText: { color: BLUE, fontSize: 12, fontWeight: '700' },
-});
+  activeTab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: t.activeTabBg, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, gap: 6 },
+  activeTabText: { color: t.accent, fontSize: 12, fontWeight: '700' },
+  });
+}

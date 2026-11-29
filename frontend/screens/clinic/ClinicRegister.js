@@ -29,14 +29,14 @@ import {
   ChevronRight,
   Plus,
 } from 'lucide-react-native';
-import { apiFetch } from '../utils/api';
+import { apiFetch } from '../../utils/api';
 import {
   PHONE_PREFIX,
   formatUzPhone,
   isValidUzPhone,
   parseApiError,
   toApiUzPhone,
-} from '../utils/phone';
+} from '../../utils/phone';
 
 export default function ClinicRegister({ navigation, onAuthenticated }) {
   const [currentStep, setCurrentStep] = useState(1);

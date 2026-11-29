@@ -37,7 +37,7 @@ import {
 import ClinicDetailModal from './ClinicDetailModal';
 import DoctorsModal from './DoctorsModal';
 import ProfileModal from './ProfileModal';
-import { apiFetch } from '../utils/api';
+import { apiFetch } from '../../utils/api';
 
 // ---------------------------------------------------------------------------
 // Constants & Styling

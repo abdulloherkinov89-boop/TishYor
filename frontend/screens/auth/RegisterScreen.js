@@ -15,13 +15,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ArrowLeft } from 'lucide-react-native';
-import { apiFetch } from '../utils/api';
+import { apiFetch } from '../../utils/api';
 import {
   PHONE_PREFIX,
   formatUzPhone,
   parseApiError,
   toApiUzPhone,
-} from '../utils/phone';
+} from '../../utils/phone';
 
 const RegisterScreen = ({ onAuthenticated }) => {
   const navigation = useNavigation();

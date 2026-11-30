@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from auth.auth import (
@@ -251,7 +251,91 @@ def delete_my_clinic(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{clinic_id}", response_model=schemas.ClinicOut)
+@router.get("/search")
+def search_clinics(q: str = "", db: Session = Depends(get_db)):
+    normalized_query = q.strip()
+    clinic_query = db.query(models.Clinic).filter(
+        models.Clinic.status != models.ClinicStatus.rejected
+    )
+
+    if normalized_query:
+        query_lower = normalized_query.lower()
+        service_clinic_ids = (
+            db.query(models.Service.clinic_id)
+            .filter(
+                models.Service.active == 1,
+                or_(
+                    func.lower(models.Service.name).like(f"%{query_lower}%"),
+                    func.lower(models.Service.category).like(f"%{query_lower}%"),
+                ),
+            )
+            .distinct()
+            .subquery()
+        )
+        clinic_query = clinic_query.filter(
+            or_(
+                func.lower(models.Clinic.name).like(f"%{query_lower}%"),
+                func.lower(models.Clinic.address).like(f"%{query_lower}%"),
+                func.lower(models.Clinic.description).like(f"%{query_lower}%")
+                if models.Clinic.description is not None else False,
+                models.Clinic.id.in_(db.query(service_clinic_ids.c.clinic_id)),
+            )
+        )
+
+    clinics = clinic_query.all()
+    clinic_ids = [clinic.id for clinic in clinics]
+    services_by_clinic = {}
+
+    if clinic_ids:
+        services = (
+            db.query(models.Service)
+            .filter(
+                models.Service.clinic_id.in_(clinic_ids),
+                models.Service.active == 1,
+            )
+            .all()
+        )
+        for service in services:
+            services_by_clinic.setdefault(service.clinic_id, []).append({
+                "id": service.id,
+                "name": service.name,
+                "category": service.category,
+                "price": service.price,
+                "price_from": service.price_from,
+                "duration": service.duration,
+            })
+
+    result_clinics = []
+    query_lower = normalized_query.lower()
+    for clinic in clinics:
+        clinic_services = services_by_clinic.get(clinic.id, [])
+        matched_services = []
+        if query_lower:
+            matched_services = [
+                service for service in clinic_services
+                if query_lower in service["name"].lower()
+                or query_lower in (service["category"] or "").lower()
+            ]
+
+        result_clinics.append({
+            "id": clinic.id,
+            "name": clinic.name,
+            "address": clinic.address,
+            "description": clinic.description,
+            "logo_url": clinic.logo_url,
+            "rating": clinic.rating,
+            "patients_served": clinic.patients_served,
+            "gradient_start": clinic.gradient_start,
+            "gradient_end": clinic.gradient_end,
+            "distance": None,
+            "services": clinic_services,
+            "matched_services": matched_services,
+        })
+
+    return {"clinics": result_clinics, "query": normalized_query}
+
+
+@router.get("/{clinic_id}", response_model=schemas.ClinicDetailOut)
 def get_clinic(clinic_id: int, db: Session = Depends(get_db)):
     clinic = (
         db.query(models.Clinic)
@@ -263,6 +347,42 @@ def get_clinic(clinic_id: int, db: Session = Depends(get_db)):
     )
     if clinic is None:
         raise HTTPException(status_code=404, detail="Klinika topilmadi")
-    return clinic
+
+    services = (
+        db.query(models.Service)
+        .filter(models.Service.clinic_id == clinic_id, models.Service.active == 1)
+        .order_by(models.Service.id)
+        .all()
+    )
+    doctor_services = (
+        db.query(models.Doctor, models.Service)
+        .join(models.Service, models.Doctor.service_id == models.Service.id)
+        .filter(
+            models.Doctor.clinic_id == clinic_id,
+            models.Service.active == 1,
+        )
+        .order_by(models.Doctor.id)
+        .all()
+    )
+
+    return {
+        **schemas.ClinicOut.model_validate(clinic).model_dump(),
+        "services": services,
+        "doctors": [
+            {
+                "id": doctor.id,
+                "clinic_id": doctor.clinic_id,
+                "name": doctor.name,
+                "experience": doctor.experience,
+                "photo_url": doctor.photo_url,
+                "service_id": service.id,
+                "specialty": service.name,
+                "price": service.price,
+                "price_from": service.price_from,
+                "duration": service.duration,
+            }
+            for doctor, service in doctor_services
+        ],
+    }
 
 

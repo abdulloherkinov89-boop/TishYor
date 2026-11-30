@@ -15,6 +15,7 @@ import {
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { apiFetch } from '../../utils/api';
 import {
   ArrowLeft,
   Heart,
@@ -31,52 +32,6 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const IMAGE_HEIGHT = 190;
 
 const TABS = ['Xizmatlar', 'Shifokorlar', 'Sharhlar'];
-
-// ======================================
-// DEMO MA'LUMOTLAR
-// Klinikada services / doctors / reviews bo'lmasa shular ko'rinadi.
-// Haqiqiy ma'lumot ulangach, USE_DEMO_FALLBACK = false qiling.
-// ======================================
-
-const USE_DEMO_FALLBACK = true;
-
-const DEMO_SERVICES = [
-  { name: 'Konsultatsiya', duration: '30 daqiqa', price: 50000 },
-  { name: 'Tish tozalash', duration: '45 daqiqa', price: 250000 },
-  { name: 'Kariyesni davolash', duration: '60 daqiqa', price: 350000, price_from: true },
-];
-
-const DEMO_DOCTORS = [
-  {
-    name: 'Dr. Sardor Aliyev',
-    specialty: 'Stomatolog',
-    experience: 8,
-    description: 'Terapiya va tish tozalash',
-    rating: 4.9,
-  },
-  {
-    name: 'Dr. Madina Sobirova',
-    specialty: 'Ortodont',
-    experience: 6,
-    description: 'Tish qatorini tekislash',
-    rating: 4.8,
-  },
-];
-
-const DEMO_REVIEWS = [
-  {
-    author: 'Dilnoza R.',
-    date: '2 noyabr, 2026',
-    rating: 5,
-    text: 'Juda toza va shinam klinika. Sardor aka hammasini tushuntirib, tishlarimni ehtiyotkorlik bilan tozaladi.',
-  },
-  {
-    author: 'Javohir A.',
-    date: '28 oktabr, 2026',
-    rating: 5,
-    text: "Qabul o'z vaqtida boshlandi. Xodimlar xushmuomala, xizmat sifati a'lo. Tavsiya qilaman!",
-  },
-];
 
 // ======================================
 // YORDAMCHI FUNKSIYALAR
@@ -106,11 +61,6 @@ const getInitials = (name = '') => {
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'D';
 };
 
-const toList = (value, demo) => {
-  if (Array.isArray(value) && value.length > 0) return value;
-  return USE_DEMO_FALLBACK ? demo : [];
-};
-
 const getGallery = (clinic) => {
   const raw = clinic?.images || clinic?.photos || clinic?.gallery || [];
   const list = Array.isArray(raw)
@@ -135,12 +85,14 @@ function Stars({ count = 5, size = 12, color = BLUE }) {
 // TAB KONTENTLARI
 // ======================================
 
-function ServicesTab({ services, onBook }) {
+function ServicesTab({ services, onBook, loading }) {
   return (
     <View style={styles.tabContent}>
       <Text style={styles.tabTitle}>Xizmatlar va narxlar</Text>
 
-      {services.length === 0 ? (
+      {loading ? (
+        <Text style={styles.emptyText}>Xizmatlar yuklanmoqda...</Text>
+      ) : services.length === 0 ? (
         <Text style={styles.emptyText}>Xizmatlar hali qo‘shilmagan</Text>
       ) : (
         <View style={styles.listCard}>
@@ -155,7 +107,9 @@ function ServicesTab({ services, onBook }) {
                 <Text style={styles.serviceName}>{s.name}</Text>
                 {!!(s.duration || s.duration_minutes) && (
                   <Text style={styles.serviceDuration}>
-                    {s.duration || `${s.duration_minutes} daqiqa`}
+                    {/^[0-9]+$/.test(String(s.duration || s.duration_minutes))
+                      ? `${s.duration || s.duration_minutes} daqiqa`
+                      : s.duration || `${s.duration_minutes} daqiqa`}
                   </Text>
                 )}
               </View>
@@ -174,12 +128,14 @@ function ServicesTab({ services, onBook }) {
   );
 }
 
-function DoctorsTab({ doctors, onBook }) {
+function DoctorsTab({ doctors, onBook, loading }) {
   return (
     <View style={styles.tabContent}>
       <Text style={styles.tabTitle}>{doctors.length} mutaxassis</Text>
 
-      {doctors.length === 0 ? (
+      {loading ? (
+        <Text style={styles.emptyText}>Shifokorlar yuklanmoqda...</Text>
+      ) : doctors.length === 0 ? (
         <Text style={styles.emptyText}>Shifokorlar hali qo‘shilmagan</Text>
       ) : (
         doctors.map((d, index) => {
@@ -201,6 +157,12 @@ function DoctorsTab({ doctors, onBook }) {
                   {exp ? ` · ${exp} yil tajriba` : ''}
                 </Text>
                 {!!d.description && <Text style={styles.doctorMeta}>{d.description}</Text>}
+                {d.price != null && (
+                  <Text style={styles.doctorMeta}>
+                    {formatPrice(d.price)}{d.price_from ? 'dan' : ''}
+                    {d.duration ? ` · ${d.duration} daqiqa` : ''}
+                  </Text>
+                )}
                 <View style={styles.doctorBottom}>
                   {rating != null && !isNaN(rating) && (
                     <Text style={styles.doctorRating}>★ {rating.toFixed(1)}</Text>
@@ -227,7 +189,7 @@ function ReviewsTab({ reviews, rating, count }) {
       <View style={styles.ratingSummary}>
         <Text style={styles.bigRating}>{hasRating ? Number(rating).toFixed(1) : '—'}</Text>
         <View style={{ marginLeft: 12 }}>
-          <Stars size={17} />
+          {hasRating && <Stars count={Math.round(Number(rating))} size={17} />}
           <Text style={styles.reviewCount}>{total} ta sharh</Text>
         </View>
       </View>
@@ -254,13 +216,49 @@ function ReviewsTab({ reviews, rating, count }) {
 // ASOSIY KOMPONENT
 // ======================================
 
-export default function ClinicDetailModal({ visible, onClose, clinic, onBook }) {
+export default function ClinicDetailModal({ visible, onClose, clinic: clinicSummary, onBook }) {
   const insets = useSafeAreaInsets();
   const galleryRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('Xizmatlar');
   const [imageIndex, setImageIndex] = useState(0);
   const [liked, setLiked] = useState(false);
+  const [clinicDetails, setClinicDetails] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
+
+  useEffect(() => {
+    if (!visible || !clinicSummary?.id) {
+      setClinicDetails(null);
+      setDetailsError('');
+      setDetailsLoading(false);
+      return undefined;
+    }
+
+    let isCurrentRequest = true;
+    setClinicDetails(null);
+    setDetailsError('');
+    setDetailsLoading(true);
+
+    apiFetch(`/clinics/${clinicSummary.id}`)
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Klinika ma’lumotlarini yuklab bo‘lmadi (${response.status})`);
+        }
+        const data = await response.json();
+        if (isCurrentRequest) setClinicDetails(data);
+      })
+      .catch((error) => {
+        if (isCurrentRequest) setDetailsError(error?.message || 'Ulanishda xatolik yuz berdi');
+      })
+      .finally(() => {
+        if (isCurrentRequest) setDetailsLoading(false);
+      });
+
+    return () => {
+      isCurrentRequest = false;
+    };
+  }, [visible, clinicSummary?.id]);
 
   // Har safar yangi klinika ochilganda holatni tiklash
   useEffect(() => {
@@ -270,21 +268,25 @@ export default function ClinicDetailModal({ visible, onClose, clinic, onBook }) 
       setLiked(false);
       galleryRef.current?.scrollTo({ x: 0, animated: false });
     }
-  }, [visible, clinic?.id]);
+  }, [visible, clinicSummary?.id]);
 
+  const clinic = clinicSummary
+    ? { ...clinicSummary, ...(clinicDetails || {}) }
+    : null;
   if (!clinic) return null;
 
   const gallery = getGallery(clinic);
   const hasRating =
     clinic.rating != null && !isNaN(Number(clinic.rating)) && Number(clinic.rating) > 0;
-  const isOpen = clinic.is_open !== false;
-  const hours = clinic.working_hours || '09:00–20:00';
-
-  const services = toList(clinic.services, DEMO_SERVICES).filter(
-    (s) => s && typeof s === 'object'
-  );
-  const doctors = toList(clinic.doctors, DEMO_DOCTORS).filter((d) => d && typeof d === 'object');
-  const reviews = toList(clinic.reviews, DEMO_REVIEWS).filter((r) => r && typeof r === 'object');
+  const services = Array.isArray(clinic.services)
+    ? clinic.services.filter((s) => s && typeof s === 'object')
+    : [];
+  const doctors = Array.isArray(clinic.doctors)
+    ? clinic.doctors.filter((d) => d && typeof d === 'object')
+    : [];
+  const reviews = Array.isArray(clinic.reviews)
+    ? clinic.reviews.filter((r) => r && typeof r === 'object')
+    : [];
 
   const handleBook = (target) => {
     if (onBook) {
@@ -403,6 +405,9 @@ export default function ClinicDetailModal({ visible, onClose, clinic, onBook }) 
             {clinic.patients_served != null && (
               <Text style={styles.patientsText}>{clinic.patients_served} ta bemor xizmat oldi</Text>
             )}
+            {!!clinic.description && (
+              <Text style={styles.descriptionText}>{clinic.description}</Text>
+            )}
 
             <View style={styles.addressRow}>
               <MapPin color="#94A3B8" size={16} />
@@ -413,11 +418,14 @@ export default function ClinicDetailModal({ visible, onClose, clinic, onBook }) 
             </View>
 
             <View style={styles.statusRow}>
-              <View style={[styles.openBadge, !isOpen && styles.closedBadge]}>
-                <Text style={[styles.openBadgeText, !isOpen && { color: '#64748B' }]}>
-                  {isOpen ? 'Ochiq' : 'Yopiq'} · {hours}
-                </Text>
-              </View>
+              {(clinic.is_open != null || clinic.working_hours) && (
+                <View style={[styles.openBadge, clinic.is_open === false && styles.closedBadge]}>
+                  <Text style={[styles.openBadgeText, clinic.is_open === false && { color: '#64748B' }]}>
+                    {clinic.is_open == null ? clinic.working_hours : clinic.is_open ? 'Ochiq' : 'Yopiq'}
+                    {clinic.working_hours && clinic.is_open != null ? ` · ${clinic.working_hours}` : ''}
+                  </Text>
+                </View>
+              )}
               <TouchableOpacity activeOpacity={0.7} onPress={openMap}>
                 <Text style={styles.mapLink}>Xaritada</Text>
               </TouchableOpacity>
@@ -442,14 +450,29 @@ export default function ClinicDetailModal({ visible, onClose, clinic, onBook }) 
             })}
           </View>
 
+          {detailsLoading && (
+            <View style={styles.dataStatus}>
+              <Text style={styles.emptyText}>Klinika ma’lumotlari yuklanmoqda...</Text>
+            </View>
+          )}
+          {!!detailsError && (
+            <View style={styles.dataStatus}>
+              <Text style={styles.errorText}>{detailsError}</Text>
+            </View>
+          )}
+
           <View style={styles.tabsBody}>
-            {activeTab === 'Xizmatlar' && <ServicesTab services={services} onBook={handleBook} />}
-            {activeTab === 'Shifokorlar' && <DoctorsTab doctors={doctors} onBook={handleBook} />}
+            {activeTab === 'Xizmatlar' && (
+              <ServicesTab services={services} onBook={handleBook} loading={detailsLoading} />
+            )}
+            {activeTab === 'Shifokorlar' && (
+              <DoctorsTab doctors={doctors} onBook={handleBook} loading={detailsLoading} />
+            )}
             {activeTab === 'Sharhlar' && (
               <ReviewsTab
                 reviews={reviews}
                 rating={clinic.rating}
-                count={clinic.reviews_count ?? (USE_DEMO_FALLBACK && !clinic.reviews ? 124 : undefined)}
+                count={clinic.reviews_count}
               />
             )}
           </View>
@@ -507,6 +530,7 @@ const styles = StyleSheet.create({
   ratingBox: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingText: { color: BLUE, fontSize: 15, fontWeight: '700' },
   patientsText: { color: '#64748B', fontSize: 12, marginTop: 8 },
+  descriptionText: { color: '#475569', fontSize: 13, lineHeight: 19, marginTop: 10 },
   addressRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 9 },
   addressText: { flex: 1, color: '#64748B', fontSize: 13 },
   statusRow: {
@@ -524,6 +548,8 @@ const styles = StyleSheet.create({
   closedBadge: { backgroundColor: '#F1F5F9' },
   openBadgeText: { color: GREEN, fontSize: 11, fontWeight: '600' },
   mapLink: { color: BLUE, fontSize: 13, fontWeight: '700' },
+  dataStatus: { backgroundColor: '#FFFFFF', paddingHorizontal: 18, paddingTop: 12 },
+  errorText: { color: '#B91C1C', fontSize: 13 },
 
   // Tablar
   tabsRow: {

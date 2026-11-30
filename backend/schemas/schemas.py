@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from models.models import ClinicStatus
 
 
@@ -163,3 +163,21 @@ class DoctorOut(BaseModel):
     service_id: int
     specialty: str   # xizmat nomi
     price: float     # xizmat narxi (so'm)
+
+
+class PublicDoctorOut(BaseModel):
+    id: int
+    clinic_id: int
+    name: str
+    experience: Optional[str] = None
+    photo_url: Optional[str] = None
+    service_id: int
+    specialty: str
+    price: float
+    price_from: bool = False
+    duration: Optional[str] = None
+
+
+class ClinicDetailOut(ClinicOut):
+    services: list[ServiceOut] = Field(default_factory=list)
+    doctors: list[PublicDoctorOut] = Field(default_factory=list)

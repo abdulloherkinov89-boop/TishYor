@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Home,
   MessageCircle,
+  CalendarDays,
   User,
   Star,
 } from 'lucide-react-native';
@@ -83,14 +84,12 @@ function TabButton({ icon: Icon, label, isActive, onPress, onLayout }) {
       onLayout={onLayout}
       style={styles.tabItem}
     >
-      {isActive ? (
-        <View style={styles.activeTab}>
-          <Icon size={20} color={t.accent} />
-          <Text style={styles.activeTabText}>{label}</Text>
-        </View>
-      ) : (
-        <Icon size={21} color={t.muted} />
-      )}
+      <View style={[styles.tabContent, isActive && styles.activeTab]}>
+        <Icon size={21} color={isActive ? BLUE : '#7B7B86'} />
+        <Text style={[styles.tabText, isActive && styles.activeTabText]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
     </TouchableOpacity>
   );
 }
@@ -386,7 +385,7 @@ export default function HomeScreen({ onLogout }) {
         <ScrollView
           style={styles.contentArea}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingBottom: 25 }}
+          contentContainerStyle={{ paddingBottom: 100 + Math.max(insets.bottom, 12) }}
           refreshControl={
             <RefreshControl
               refreshing={refreshingClinics}
@@ -468,7 +467,15 @@ export default function HomeScreen({ onLogout }) {
         </ScrollView>
       ) : (
         <View style={styles.placeholderContainer}>
-          <Text style={styles.placeholderText}>Tez orada</Text>
+          {activeTab === 'Qabullarim' ? (
+            <>
+              <CalendarDays size={34} color={BLUE} />
+              <Text style={styles.appointmentsTitle}>Qabullarim</Text>
+              <Text style={styles.placeholderText}>Hozircha rejalashtirilgan qabulingiz yo‘q</Text>
+            </>
+          ) : (
+            <Text style={styles.placeholderText}>Tez orada</Text>
+          )}
         </View>
       )}
 
@@ -485,6 +492,12 @@ export default function HomeScreen({ onLogout }) {
           label="Xabarlar"
           isActive={selectedTab === 'Xabarlar'}
           onPress={() => handleTabPress('Xabarlar')}
+        />
+        <TabButton
+          icon={CalendarDays}
+          label="Qabullarim"
+          isActive={selectedTab === 'Qabullarim'}
+          onPress={() => handleTabPress('Qabullarim')}
         />
         <TabButton
           icon={User}
@@ -593,19 +606,31 @@ function createStyles(t) {
   errorText: { color: '#EF4444', fontSize: 13, marginBottom: 12, textAlign: 'center' },
   retryButton: { backgroundColor: t.accent, paddingHorizontal: 18, paddingVertical: 9, borderRadius: 12 },
   retryButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
-  placeholderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  placeholderText: { color: t.muted, fontSize: 15 },
+  placeholderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 28 },
+  placeholderText: { color: t.muted, fontSize: 15, textAlign: 'center', marginTop: 10 },
+  appointmentsTitle: { color: t.text, fontSize: 18, fontWeight: '700', marginTop: 12 },
   navbar: {
+    position: 'absolute',
+    left: 18,
+    right: 18,
+    bottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: t.navBg,
-    borderTopWidth: 1,
-    borderTopColor: t.navBorder,
-    paddingTop: 10,
+    backgroundColor: 'rgba(255,255,255,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.7)',
+    padding: 7,
+    borderRadius: 34,
+    shadowColor: '#1F2937',
+    shadowOffset: { width: 0, height: 7 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 0,
   },
-  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38 },
-  activeTab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: t.activeTabBg, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, gap: 6 },
-  activeTabText: { color: t.accent, fontSize: 12, fontWeight: '700' },
+  tabItem: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', minHeight: 64 },
+  tabContent: { width: '100%', minHeight: 64, borderRadius: 27, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3 },
+  activeTab: { backgroundColor: 'rgba(0,131,202,0.14)' },
+  activeTabText: { color: BLUE, fontSize: 10, fontWeight: '700' },
+  tabText: { color: '#7B7B86', fontSize: 10, fontWeight: '600' },
   });
 }

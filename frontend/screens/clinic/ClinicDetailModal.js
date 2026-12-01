@@ -24,6 +24,7 @@ import {
   ChevronRight,
   CalendarPlus,
 } from 'lucide-react-native';
+import QabulgaYoz, { formatPrice, formatDate, getInitials } from './qabulga_yoz';
 
 const BLUE = '#0083CA';
 const ORANGE = '#F59E0B';
@@ -36,30 +37,6 @@ const TABS = ['Xizmatlar', 'Shifokorlar', 'Sharhlar'];
 // ======================================
 // YORDAMCHI FUNKSIYALAR
 // ======================================
-
-const MONTHS = [
-  'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun',
-  'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr',
-];
-
-const formatPrice = (value) => {
-  if (value == null || value === '') return '';
-  if (isNaN(Number(value))) return String(value);
-  return `${String(Math.round(Number(value))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so'm`;
-};
-
-const formatDate = (value) => {
-  if (!value) return '';
-  const d = new Date(value);
-  if (isNaN(d.getTime())) return String(value); // tayyor matn bo'lsa o'shani ko'rsatamiz
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${d.getFullYear()}`;
-};
-
-const getInitials = (name = '') => {
-  const clean = name.replace(/^Dr\.?\s*/i, '').trim();
-  const parts = clean.split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || 'D';
-};
 
 const getGallery = (clinic) => {
   const raw = clinic?.images || clinic?.photos || clinic?.gallery || [];
@@ -216,7 +193,16 @@ function ReviewsTab({ reviews, rating, count }) {
 // ASOSIY KOMPONENT
 // ======================================
 
-export default function ClinicDetailModal({ visible, onClose, clinic: clinicSummary, onBook }) {
+export default function ClinicDetailModal({
+  visible,
+  onClose,
+  clinic: clinicSummary,
+  user,
+  onSubmit,
+  onBooked,
+  onGoAppointments,
+  onGoHome,
+}) {
   const insets = useSafeAreaInsets();
   const galleryRef = useRef(null);
 
@@ -226,6 +212,8 @@ export default function ClinicDetailModal({ visible, onClose, clinic: clinicSumm
   const [clinicDetails, setClinicDetails] = useState(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState('');
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingPreset, setBookingPreset] = useState({ service: null, doctor: null });
 
   useEffect(() => {
     if (!visible || !clinicSummary?.id) {
@@ -267,6 +255,8 @@ export default function ClinicDetailModal({ visible, onClose, clinic: clinicSumm
       setImageIndex(0);
       setLiked(false);
       galleryRef.current?.scrollTo({ x: 0, animated: false });
+    } else {
+      setBookingOpen(false);
     }
   }, [visible, clinicSummary?.id]);
 
@@ -288,12 +278,14 @@ export default function ClinicDetailModal({ visible, onClose, clinic: clinicSumm
     ? clinic.reviews.filter((r) => r && typeof r === 'object')
     : [];
 
+  // Xizmat yoki shifokor kartasidan bosilsa -- o'sha oldindan tanlangan holda ochiladi
   const handleBook = (target) => {
-    if (onBook) {
-      onBook(clinic, target);
-    } else {
-      Alert.alert('Qabulga yozilish', 'Bu bo‘lim tez orada qo‘shiladi.');
-    }
+    const isDoctor = !!target && doctors.includes(target);
+    setBookingPreset({
+      service: target && !isDoctor ? target : null,
+      doctor: isDoctor ? target : null,
+    });
+    setBookingOpen(true);
   };
 
   const openMap = () => {
@@ -485,6 +477,30 @@ export default function ClinicDetailModal({ visible, onClose, clinic: clinicSumm
             <Text style={styles.bookButtonText}>Qabulga yozilish</Text>
           </TouchableOpacity>
         </View>
+
+        {/* QABULGA YOZILISH OYNASI */}
+        <QabulgaYoz
+          visible={bookingOpen}
+          onClose={() => setBookingOpen(false)}
+          clinic={clinic}
+          services={services}
+          doctors={doctors}
+          initialService={bookingPreset.service}
+          initialDoctor={bookingPreset.doctor}
+          user={user}
+          onSubmit={onSubmit}
+          onBooked={onBooked}
+          onGoAppointments={() => {
+            setBookingOpen(false);
+            onClose?.();
+            onGoAppointments?.();
+          }}
+          onGoHome={() => {
+            setBookingOpen(false);
+            onClose?.();
+            onGoHome?.();
+          }}
+        />
       </View>
     </Modal>
   );

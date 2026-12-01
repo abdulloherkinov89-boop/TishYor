@@ -22,6 +22,7 @@ import {
   ChevronRight,
   Home,
   MessageCircle,
+  CalendarDays,
   User,
   Star,
   MapPin,
@@ -56,14 +57,12 @@ function TabButton({ icon: Icon, label, isActive, onPress, onLayout }) {
       onLayout={onLayout}
       style={styles.tabItem}
     >
-      {isActive ? (
-        <View style={styles.activeTab}>
-          <Icon size={20} color={BLUE} />
-          <Text style={styles.activeTabText}>{label}</Text>
-        </View>
-      ) : (
-        <Icon size={21} color="#94A3B8" />
-      )}
+      <View style={[styles.tabContent, isActive && styles.activeTab]}>
+        <Icon size={21} color={isActive ? '#8D6915' : '#7B7B86'} />
+        <Text style={[styles.tabText, isActive && styles.activeTabText]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
     </TouchableOpacity>
   );
 }
@@ -623,9 +622,15 @@ export default function HomeScreen({ onLogout }) {
         </ScrollView>
       ) : (
         <View style={styles.placeholderContainer}>
-          <Text style={styles.placeholderText}>
-            Tez orada
-          </Text>
+          {activeTab === 'Qabullarim' ? (
+            <>
+              <CalendarDays size={34} color="#A8842A" />
+              <Text style={styles.appointmentsTitle}>Qabullarim</Text>
+              <Text style={styles.placeholderText}>Hozircha rejalashtirilgan qabulingiz yo‘q</Text>
+            </>
+          ) : (
+            <Text style={styles.placeholderText}>Tez orada</Text>
+          )}
         </View>
       )}
 
@@ -645,14 +650,18 @@ export default function HomeScreen({ onLogout }) {
           isActive={selectedTab === 'Bosh sahifa'}
           onPress={() => handleTabPress('Bosh sahifa')}
         />
-
         <TabButton
           icon={MessageCircle}
           label="Xabarlar"
           isActive={selectedTab === 'Xabarlar'}
           onPress={() => handleTabPress('Xabarlar')}
         />
-
+        <TabButton
+          icon={CalendarDays}
+          label="Qabullarim"
+          isActive={selectedTab === 'Qabullarim'}
+          onPress={() => handleTabPress('Qabullarim')}
+        />
         <TabButton
           icon={User}
           label="Profil"
@@ -1231,43 +1240,57 @@ const styles = StyleSheet.create({
   placeholderText: {
     color: '#94A3B8',
     fontSize: 15,
+    textAlign: 'center',
+    marginTop: 10,
   },
+  appointmentsTitle: { color: '#1F2937', fontSize: 18, fontWeight: '700', marginTop: 12 },
 
   // BOTTOM NAVBAR
 
   navbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
     backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingTop: 10,
+    marginHorizontal: 18,
+    marginTop: 7,
+    marginBottom: 8,
+    padding: 7,
+    borderRadius: 34,
+    shadowColor: '#1F2937',
+    shadowOffset: { width: 0, height: 7 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 8,
   },
 
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 38,
+    minWidth: 0,
+    minHeight: 64,
+  },
+
+  tabContent: {
+    width: '100%',
+    minHeight: 64,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 3,
   },
 
   activeTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#E0F2FE',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 6,
+    backgroundColor: '#F8EDCA',
   },
 
   activeTabText: {
-    color: BLUE,
-    fontSize: 12,
+    color: '#8D6915',
+    fontSize: 10,
     fontWeight: '700',
   },
+  tabText: { color: '#7B7B86', fontSize: 10, fontWeight: '600' },
 
   // SEARCH SCREEN
 

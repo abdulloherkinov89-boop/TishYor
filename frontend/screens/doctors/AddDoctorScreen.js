@@ -167,7 +167,7 @@ const AddDoctorScreen = ({ visible = true, onClose, onAddDoctor, navigation }) =
       allowsEditing: true,
       aspect: [1, 1],
       base64: true,
-      quality: 0.8,
+      quality: 0.55,
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {

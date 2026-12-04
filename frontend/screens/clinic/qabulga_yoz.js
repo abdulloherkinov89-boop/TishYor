@@ -39,9 +39,8 @@ const SIDE_PADDING = 20;
 const SLOT_GAP = 10;
 const SLOT_WIDTH = Math.floor((SCREEN_WIDTH - SIDE_PADDING * 2 - SLOT_GAP * 2) / 3);
 
-// true  -> server xato bersa ham "Qabul band qilindi" ekrani chiqadi (test/dev uchun)
-// false -> faqat server qabulni qabul qilsa chiqadi (production uchun shunday qo'ying)
-const SHOW_SUCCESS_EVEN_IF_SERVER_FAILS = true;
+// Qabul faqat server bazaga saqlaganidan keyin muvaffaqiyatli deb ko'rsatiladi.
+const SHOW_SUCCESS_EVEN_IF_SERVER_FAILS = false;
 
 // "Tink" ovozi fayli. Yo'lni o'z loyihangizdagi joyga moslang.
 const SUCCESS_SOUND = require('../../assets/sounds/qabul_success.wav');
@@ -424,7 +423,7 @@ export default function QabulgaYoz({
   initialService = null,
   initialDoctor = null,
   user = null,
-  onSubmit, // ixtiyoriy: async (payload) => {...}; berilmasa POST /appointments yuboriladi
+  onSubmit, // ixtiyoriy: async (payload) => {...}; berilmasa POST /qabulga_yozilish yuboriladi
   onBooked, // ixtiyoriy: qabul band bo'lgach chaqiriladi
   onGoAppointments,
   onGoHome,
@@ -454,7 +453,12 @@ export default function QabulgaYoz({
     if (!visible) return;
     const today = startOfDay(new Date());
     setStep(0);
-    setService(initialService || null);
+    setService(
+      initialService ||
+        (initialDoctor
+          ? services.find((item) => String(item.id) === String(initialDoctor.service_id)) || null
+          : null)
+    );
     setDoctor(initialDoctor || null);
     setWindowStart(today);
     setDate(today);
@@ -559,12 +563,19 @@ export default function QabulgaYoz({
       if (onSubmit) {
         await onSubmit(payload);
       } else {
-        const response = await apiFetch('/appointments', {
+        const response = await apiFetch('/qabulga_yozilish', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         });
-        if (!response.ok) throw new Error(`Qabulni band qilib bo‘lmadi (${response.status})`);
+        if (!response.ok) {
+          let message = `Qabulni band qilib bo‘lmadi (${response.status})`;
+          try {
+            const body = await response.json();
+            if (typeof body?.detail === 'string') message = body.detail;
+          } catch (e) {}
+          throw new Error(message);
+        }
       }
       onBooked?.(payload);
       setStep(SUCCESS_STEP);
@@ -633,7 +644,12 @@ export default function QabulgaYoz({
             <TouchableOpacity
               key={keyOf(s) ?? index}
               activeOpacity={0.8}
-              onPress={() => setService(s)}
+              onPress={() => {
+                setService(s);
+                if (doctor?.service_id != null && String(doctor.service_id) !== String(s.id)) {
+                  setDoctor(null);
+                }
+              }}
               style={[styles.optionCard, selected && styles.optionCardActive]}
             >
               <Radio selected={selected} />
@@ -733,12 +749,14 @@ export default function QabulgaYoz({
       <Text style={styles.stepTitle}>Qaysi shifokorga qabulga yozilmoqchisiz?</Text>
       <SummaryChip text={`${service?.name} · ${dateShort}, ${time}`} />
 
-      {doctors.length === 0 ? (
+      {doctors.filter((item) => item.service_id == null || String(item.service_id) === String(service?.id)).length === 0 ? (
         <Text style={styles.emptyText}>
-          Shifokorlar hali qo‘shilmagan. Davom etishingiz mumkin.
+          Bu xizmat uchun shifokor topilmadi. Shifokorsiz davom etishingiz mumkin.
         </Text>
       ) : (
-        doctors.map((d, index) => {
+        doctors
+          .filter((item) => item.service_id == null || String(item.service_id) === String(service?.id))
+          .map((d, index) => {
           const selected = keyOf(doctor) === keyOf(d);
           const exp = d.experience ?? d.experience_years;
           const rating = d.rating != null ? Number(d.rating) : null;
@@ -770,10 +788,12 @@ export default function QabulgaYoz({
               <Radio selected={selected} />
             </TouchableOpacity>
           );
-        })
+          })
       )}
 
-      {doctors.length > 0 && <Text style={styles.noteText}>Shifokorni tanlang va davom eting.</Text>}
+      {doctors.some((item) => item.service_id == null || String(item.service_id) === String(service?.id)) && (
+        <Text style={styles.noteText}>Shifokorni tanlang va davom eting.</Text>
+      )}
     </>
   );
 

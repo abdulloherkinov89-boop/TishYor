@@ -124,11 +124,13 @@ class ServiceCreate(BaseModel):
     price: float
     duration: Optional[str] = "30"
 
+
 class ServiceUpdate(BaseModel):
     price: Optional[float] = None
     price_from: Optional[bool] = False
     duration: Optional[str] = None
     active: Optional[bool] = True
+
 
 class ServiceOut(BaseModel):
     id: int
@@ -181,3 +183,32 @@ class PublicDoctorOut(BaseModel):
 class ClinicDetailOut(ClinicOut):
     services: list[ServiceOut] = Field(default_factory=list)
     doctors: list[PublicDoctorOut] = Field(default_factory=list)
+
+
+class AppointmentCreate(BaseModel):
+    clinic_id: int
+    service_id: int
+    doctor_id: Optional[int] = None
+    date: str
+    time: str
+    duration: int
+    price: Optional[float] = None
+
+
+class AppointmentOut(BaseModel):
+    id: int
+    user_id: int
+    clinic_id: int
+    service_id: int
+    doctor_id: Optional[int] = None
+    date: str
+    time: str
+    duration: int
+    price: Optional[float] = None
+    patient_name: str
+    patient_phone: str
+    status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

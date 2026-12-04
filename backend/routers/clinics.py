@@ -24,7 +24,7 @@ router = APIRouter(prefix="/clinics", tags=["Klinikalar"])
 bearer_scheme = HTTPBearer(auto_error=False)
 UPLOADS_DIR = Path(__file__).resolve().parents[1] / "uploads"
 LOGOS_DIR = UPLOADS_DIR / "logos"
-MAX_LOGO_SIZE = 5 * 1024 * 1024
+MAX_LOGO_SIZE = 10 * 1024 * 1024
 PHONE_PATTERN = re.compile(r"^\+998\d{9}$")
 IMAGE_TYPES = {
     "image/jpeg": (".jpg", lambda data: data.startswith(b"\xff\xd8\xff")),

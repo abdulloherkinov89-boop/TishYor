@@ -11,11 +11,12 @@ from sqlalchemy.orm import Session
 from database.db import get_db
 import models.models as models
 import schemas.schemas as schemas
-from .clinics import IMAGE_TYPES, MAX_LOGO_SIZE, PHONE_PATTERN, UPLOADS_DIR, normalize_telefon
+from .clinics import IMAGE_TYPES, PHONE_PATTERN, UPLOADS_DIR, normalize_telefon
 from .services import bearer_scheme, get_current_clinic_id
 
 router = APIRouter(prefix="/clinics/doctors", tags=["Klinika shifokorlari"])
 PHOTOS_DIR = UPLOADS_DIR / "doctors"
+MAX_DOCTOR_PHOTO_SIZE = 10 * 1024 * 1024
 
 
 class PhotoUpload(BaseModel):
@@ -53,8 +54,8 @@ def upload_doctor_photo(
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=400, detail="Rasm ma'lumoti noto'g'ri")
 
-    if len(content) > MAX_LOGO_SIZE:
-        raise HTTPException(status_code=413, detail="Rasm hajmi 5 MB dan oshmasligi kerak")
+    if len(content) > MAX_DOCTOR_PHOTO_SIZE:
+        raise HTTPException(status_code=413, detail="Rasm hajmi 10 MB dan oshmasligi kerak")
     if not image_type[1](content):
         raise HTTPException(status_code=400, detail="Yuklangan fayl haqiqiy rasm emas")
 

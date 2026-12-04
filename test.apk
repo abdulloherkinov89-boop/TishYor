@@ -1,0 +1,26 @@
+import subprocess
+
+result = subprocess.check_output(
+    "netsh wlan show profiles",
+    shell=True,
+    text=True,
+    encoding="utf-8"
+)
+
+for line in result.splitlines():
+    if "All User Profile" in line:
+        name = line.split(":")[1].strip()
+
+        print(f"\nWi-Fi: {name}")
+
+        details = subprocess.check_output(
+            f'netsh wlan show profile name="{name}" key=clear',
+            shell=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore"
+        )
+
+        for item in details.splitlines():
+            if "Key Content" in item:
+                print("Parol:", item.split(":")[1].strip())

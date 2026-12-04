@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from database.db import Base, engine, migrate_clinic_schema
 import models
-from routers import clinics, doctors, login, register, services   # <-- doctors qo'shildi
+from routers import appointments, clinics, doctors, login, register, services   # <-- appointments qo'shildi
 
 Base.metadata.create_all(bind=engine)
 migrate_clinic_schema()
@@ -14,7 +14,7 @@ migrate_clinic_schema()
 app = FastAPI(title="TishYor API")
 
 app.add_middleware(
-    CORSMiddleware,
+    CORSMiddleware, 
     allow_origins=[
         "http://localhost:8081",
         "http://localhost:19006",
@@ -43,6 +43,8 @@ app.include_router(services.router)
 app.include_router(doctors.router)     
 app.include_router(register.router)
 app.include_router(login.router)
+app.include_router(appointments.router)   # <-- appointments router'ini qo'shish
+app.include_router(appointments.alias_router)  # <-- alternative booking router'ini qo'shish
 
 
 @app.get("/", tags=["Asosiy"], summary="Bosh sahifa")

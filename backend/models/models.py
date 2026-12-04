@@ -13,6 +13,13 @@ class ClinicStatus(str, Enum):
     rejected = "rejected"
 
 
+class AppointmentStatus(str, Enum):
+    pending = "pending"
+    approved = "approved"
+    cancelled = "cancelled"
+    completed = "completed"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -81,3 +88,30 @@ class Doctor(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     service = relationship("Service")
+
+
+class Appointment(Base):
+    __tablename__ = "appointments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    clinic_id = Column(Integer, nullable=False, index=True)
+    service_id = Column(Integer, nullable=False, index=True)
+    doctor_id = Column(Integer, nullable=True, index=True)
+    date = Column(String, nullable=False)
+    time = Column(String, nullable=False)
+    duration = Column(Integer, nullable=False)
+    price = Column(Float, nullable=True)
+    patient_name = Column(String, nullable=False)
+    patient_phone = Column(String, nullable=False)
+    status = Column(
+        SqlEnum(
+            AppointmentStatus,
+            values_callable=lambda enum_class: [item.value for item in enum_class],
+            native_enum=False,
+            validate_strings=True,
+        ),
+        default=AppointmentStatus.pending,
+        nullable=False,
+    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

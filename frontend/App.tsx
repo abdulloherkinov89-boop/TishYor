@@ -9,6 +9,7 @@ import WelcomeScreen from './screens/WelcomeScreen';
 import RegisterScreen from './screens/auth/RegisterScreen';
 import ClinicRegister from './screens/clinic/ClinicRegister';
 import ClinicHome from './screens/clinic/ClinicHome';
+import QabullarScreen from './screens/clinic/qabullar_';
 import LoginScreen from './screens/auth/LoginScreen';
 import XizmatQoshScreen from './screens/doctors/xizmat_qosh';
 import { navigationRef } from './RootNavigation';
@@ -277,6 +278,7 @@ export default function App() {
                     <ClinicHome {...props} onLogout={handleLoggedOut} />
                   )}
                 </Stack.Screen>
+                <Stack.Screen name="Qabullar" component={QabullarScreen} />
                 <Stack.Screen
                   name="XizmatQosh"
                   component={XizmatQoshScreen}

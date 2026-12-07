@@ -14,7 +14,7 @@ export function setUnauthorizedHandler(handler) {
  * Kompyuteringizning LAN IP manzilini shu yerda o'zgartirishingiz mumkin.
  * Shuningdek, .env faylida EXPO_PUBLIC_API_URL orqali ham boshqarish mumkin.
  */
-export const DEV_LAN_IP = '192.168.70.132';
+export const DEV_LAN_IP = '192.168.70.236';
 export const DEV_PORT = 8000;
 
 export function resolveApiBaseUrl() {

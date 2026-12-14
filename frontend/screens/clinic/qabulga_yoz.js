@@ -43,7 +43,7 @@ const SLOT_WIDTH = Math.floor((SCREEN_WIDTH - SIDE_PADDING * 2 - SLOT_GAP * 2) /
 const SHOW_SUCCESS_EVEN_IF_SERVER_FAILS = false;
 
 // "Tink" ovozi fayli. Yo'lni o'z loyihangizdagi joyga moslang.
-const SUCCESS_SOUND = require('../../assets/sounds/qabul_success.wav');
+const SUCCESS_SOUND = require('../../assets/sounds/qabul_success.mp3');
 
 const STEP_LABELS = ['Xizmat', 'Sana va vaqt', 'Shifokor', 'Tasdiqlash'];
 const TOTAL_STEPS = STEP_LABELS.length;
@@ -563,7 +563,7 @@ export default function QabulgaYoz({
       if (onSubmit) {
         await onSubmit(payload);
       } else {
-        const response = await apiFetch('/qabulga_yozilish', {
+        const response = await apiFetch('/appointments', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),

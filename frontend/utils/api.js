@@ -14,7 +14,7 @@ export function setUnauthorizedHandler(handler) {
  * Kompyuteringizning LAN IP manzilini shu yerda o'zgartirishingiz mumkin.
  * Shuningdek, .env faylida EXPO_PUBLIC_API_URL orqali ham boshqarish mumkin.
  */
-export const DEV_LAN_IP = '192.168.70.236';
+export const DEV_LAN_IP = '192.168.100.85';
 export const DEV_PORT = 8000;
 
 export function resolveApiBaseUrl() {
@@ -26,10 +26,18 @@ export function resolveApiBaseUrl() {
   }
 
   if (Platform.OS === 'web') {
+    const browserHost = typeof window !== 'undefined' ? window.location?.hostname : '';
+    if (
+      browserHost === 'localhost' ||
+      browserHost === '127.0.0.1' ||
+      (browserHost && /^(\d{1,3}\.){3}\d{1,3}$/.test(browserHost))
+    ) {
+      return `http://${browserHost}:${DEV_PORT}`;
+    }
     if (configuredApiUrl) {
       return configuredApiUrl;
     }
-    return 'http://localhost:8000';
+    return `http://localhost:${DEV_PORT}`;
   }
 
   // Mobil / Expo Go: Metro server hostini avtomatik aniqlash

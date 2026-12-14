@@ -4,12 +4,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from database.db import Base, engine, migrate_clinic_schema
+from database.db import Base, engine, migrate_clinic_schema, migrate_doctor_schema
 import models
 from routers import appointments, clinics, doctors, login, register, services   # <-- appointments qo'shildi
 
 Base.metadata.create_all(bind=engine)
 migrate_clinic_schema()
+migrate_doctor_schema()
 
 app = FastAPI(title="TishYor API")
 

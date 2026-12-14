@@ -1,5 +1,6 @@
 import base64
 import binascii
+import json
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -17,11 +18,48 @@ from .services import bearer_scheme, get_current_clinic_id
 router = APIRouter(prefix="/clinics/doctors", tags=["Klinika shifokorlari"])
 PHOTOS_DIR = UPLOADS_DIR / "doctors"
 MAX_DOCTOR_PHOTO_SIZE = 10 * 1024 * 1024
+ALLOWED_WORK_DAYS = ("Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya")
+WORK_DAY_LOOKUP = {day.lower(): day for day in ALLOWED_WORK_DAYS}
 
 
 class PhotoUpload(BaseModel):
     image_base64: str
     content_type: str = "image/jpeg"
+
+
+def parse_work_days(raw: str | list[str] | None) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        items = raw
+    else:
+        try:
+            decoded = json.loads(raw)
+            items = decoded if isinstance(decoded, list) else str(raw).split(",")
+        except (json.JSONDecodeError, TypeError):
+            items = str(raw).split(",")
+    return [str(item).strip() for item in items if str(item).strip()]
+
+
+def serialize_work_days(work_days: list[str] | None) -> str | None:
+    if not work_days:
+        return None
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw_day in work_days:
+        cleaned = str(raw_day).strip()
+        if not cleaned:
+            continue
+        canonical = WORK_DAY_LOOKUP.get(cleaned.lower())
+        if canonical is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Noto'g'ri ish kuni: {cleaned}. Ruxsat etilgan: {', '.join(ALLOWED_WORK_DAYS)}",
+            )
+        if canonical not in seen:
+            seen.add(canonical)
+            normalized.append(canonical)
+    return json.dumps(normalized, ensure_ascii=False) if normalized else None
 
 
 def to_out(d: models.Doctor) -> schemas.DoctorOut:
@@ -35,6 +73,8 @@ def to_out(d: models.Doctor) -> schemas.DoctorOut:
         service_id=d.service_id,
         specialty=d.service.name,
         price=d.service.price,
+        work_days=parse_work_days(d.work_days),
+        is_active=bool(d.is_active if d.is_active is not None else 1),
     )
 
 
@@ -117,15 +157,57 @@ def add_doctor(
     if service is None:
         raise HTTPException(status_code=400, detail="Tanlangan mutaxassislik topilmadi")
 
+    experience_text = str(data.experience).strip() if data.experience is not None else ""
+    work_days_serialized = serialize_work_days(data.work_days)
+
     doctor = models.Doctor(
         clinic_id=clinic_id,
         service_id=service.id,
         name=name,
         telefon=telefon,
-        experience=(data.experience or "").strip() or None,
+        experience=experience_text or None,
         photo_url=data.photo_url,
+        work_days=work_days_serialized,
+        is_active=1,
     )
     db.add(doctor)
+    db.commit()
+    db.refresh(doctor)
+    return to_out(doctor)
+
+
+@router.patch(
+    "/{doctor_id}",
+    response_model=schemas.DoctorOut,
+    summary="Shifokor ma'lumotlari yoki holatini yangilash",
+)
+def update_doctor(
+    doctor_id: int,
+    data: schemas.DoctorUpdate,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    clinic_id = get_current_clinic_id(credentials)
+    doctor = (
+        db.query(models.Doctor)
+        .filter(models.Doctor.id == doctor_id, models.Doctor.clinic_id == clinic_id)
+        .first()
+    )
+    if doctor is None:
+        raise HTTPException(status_code=404, detail="Shifokor topilmadi")
+
+    updates = data.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Yangilash uchun maydon yuboring")
+
+    if "is_active" in updates and updates["is_active"] is not None:
+        doctor.is_active = 1 if updates["is_active"] else 0
+    if "work_days" in updates:
+        doctor.work_days = serialize_work_days(updates["work_days"])
+    if "experience" in updates:
+        exp = str(updates["experience"]).strip() if updates["experience"] is not None else ""
+        doctor.experience = exp or None
+
     db.commit()
     db.refresh(doctor)
     return to_out(doctor)

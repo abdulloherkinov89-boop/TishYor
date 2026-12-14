@@ -548,6 +548,13 @@ export default function ClinicHome({ navigation, route, onLogout }) {
               name: String(d.name || ''),
               specialty: String(d.specialty || ''),
               experience: String(d.experience || ''),
+              rating: d.rating ?? d.avg_rating ?? null,
+              reviews: d.reviews_count ?? d.rating_count ?? d.reviews ?? 0,
+              startTime: d.start_time ?? d.work_start ?? '',
+              endTime: d.end_time ?? d.work_end ?? '',
+              workDays: Array.isArray(d.work_days) ? d.work_days : [],
+              isActive: d.is_active ?? d.active ?? true,
+              photo: d.photo_url ?? d.avatar_url ?? d.image_url ?? null,
             }))
         );
       } else {
@@ -618,8 +625,11 @@ export default function ClinicHome({ navigation, route, onLogout }) {
 
   const handleLogout = async () => {
     try {
-      await AsyncStorage.multiRemove(['token', 'user', 'role']);
-      onLogout?.();
+      if (onLogout) {
+        await onLogout();
+      } else {
+        await AsyncStorage.multiRemove(['token', 'user', 'role']);
+      }
     } catch (error) {
       Alert.alert('Xatolik', 'Hisobdan chiqishda muammo yuz berdi.');
     }
@@ -629,7 +639,7 @@ export default function ClinicHome({ navigation, route, onLogout }) {
     AccessibilityInfo.isReduceMotionEnabled?.().then((enabled) => {
       if (!enabled) wiggleBell();
     });
-    Alert.alert('Bildirishnomalar', 'Yangi bildirishnomalar yo‘q.');
+    openSection('Qabullar', 'Yangi qabullar');
   };
 
   const openSection = (routeName, title) => {
@@ -691,6 +701,7 @@ export default function ClinicHome({ navigation, route, onLogout }) {
       return;
     }
     setProfileVisible(false);
+    if (tab !== 'Shifokor') setDoctorsVisible(false);
     if (tab === 'Qabullar') {
       openSection('Qabullar', 'Qabullar');
     } else if (tab === 'Shifokor') {
@@ -751,15 +762,17 @@ export default function ClinicHome({ navigation, route, onLogout }) {
             <Animated.View style={{ transform: [{ rotate: bellRotate }] }}>
               <Bell size={22} color={COLORS.ink} />
             </Animated.View>
-            <Animated.View
-              style={[
-                styles.dashboardBellDot,
-                {
-                  opacity: dotPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.45] }),
-                  transform: [{ scale: dotPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.4] }) }],
-                },
-              ]}
-            />
+            {Number(newRequests) > 0 && (
+              <Animated.View
+                style={[
+                  styles.dashboardBellDot,
+                  {
+                    opacity: dotPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.45] }),
+                    transform: [{ scale: dotPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.4] }) }],
+                  },
+                ]}
+              />
+            )}
           </PressableScale>
         </FadeInUp>
 
@@ -915,6 +928,7 @@ export default function ClinicHome({ navigation, route, onLogout }) {
           navigation.navigate('AddDoctor');
         }}
         clinic={clinic}
+        onTabPress={handleTabPress}
       />
       <ProfileModal
         visible={false}

@@ -82,6 +82,21 @@ def migrate_clinic_schema():
         connection.execute(text("DROP TABLE clinics_legacy"))
 
 
+def migrate_doctor_schema():
+    """Add new columns to the SQLite doctors table when upgrading an existing database."""
+    if engine.dialect.name != "sqlite" or "doctors" not in inspect(engine).get_table_names():
+        return
+
+    with engine.begin() as connection:
+        columns = connection.execute(text("PRAGMA table_info(doctors)")).fetchall()
+        column_names = {column[1] for column in columns}
+
+        if "work_days" not in column_names:
+            connection.execute(text("ALTER TABLE doctors ADD COLUMN work_days VARCHAR"))
+        if "is_active" not in column_names:
+            connection.execute(text("ALTER TABLE doctors ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"))
+
+
 def get_db():
     """Har bir so'rov uchun ma'lumotlar bazasi sessiyasini taqdim etadi."""
     db = SessionLocal()

@@ -1,5 +1,6 @@
 import re
 import uuid
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
@@ -201,17 +202,120 @@ def get_my_clinic_stats(
     if clinic is None:
         raise HTTPException(status_code=404, detail="Klinika topilmadi")
 
-    doctors_count = (
-        db.query(func.count(models.Doctor.id))
-        .filter(models.Doctor.clinic_id == clinic_id)
-        .scalar()
-        or 0
-    )
+    doctors_count = db.query(func.count(models.Doctor.id)).filter(models.Doctor.clinic_id == clinic_id).scalar() or 0
+    today_key = date.today().isoformat()
+
+    today_appointments = db.query(func.count(models.Appointment.id)).filter(
+        models.Appointment.clinic_id == clinic_id,
+        models.Appointment.date == today_key,
+        models.Appointment.status != models.AppointmentStatus.cancelled,
+    ).scalar() or 0
+
+    new_requests = db.query(func.count(models.Appointment.id)).filter(
+        models.Appointment.clinic_id == clinic_id,
+        models.Appointment.status == models.AppointmentStatus.pending,
+    ).scalar() or 0
+
+    month_prefix = date.today().strftime("%Y-%m")
+    monthly_income = db.query(func.sum(models.Appointment.price)).filter(
+        models.Appointment.clinic_id == clinic_id,
+        models.Appointment.date.like(f"{month_prefix}%"),
+        models.Appointment.status == models.AppointmentStatus.completed,
+    ).scalar() or 0
+
+    latest = db.query(models.Appointment).filter(
+        models.Appointment.clinic_id == clinic_id,
+        models.Appointment.status == models.AppointmentStatus.pending,
+    ).order_by(models.Appointment.created_at.desc()).first()
+
+    latest_data = None
+    if latest:
+        service = db.query(models.Service).filter(models.Service.id == latest.service_id).first()
+        latest_data = {
+            "id": latest.id,
+            "patient_name": latest.patient_name,
+            "service_name": service.name if service else None,
+            "time": latest.time,
+            "date": latest.date,
+        }
+
     return schemas.ClinicStats(
         patients_served=clinic.patients_served or 0,
         rating=clinic.rating or "Yangi",
         doctors_count=doctors_count,
+        today_appointments=today_appointments,
+        new_requests=new_requests,
+        monthly_income=float(monthly_income),
+        latest_appointment=latest_data,
     )
+
+
+@router.get("/{clinic_id}/slots", summary="Klinika bo'sh qabul vaqtlarini olish")
+def get_clinic_slots(
+    clinic_id: int,
+    date: str,
+    service_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    clinic = db.query(models.Clinic).filter(
+        models.Clinic.id == clinic_id,
+        models.Clinic.status != models.ClinicStatus.rejected,
+    ).first()
+    if clinic is None:
+        raise HTTPException(status_code=404, detail="Klinika topilmadi")
+
+    try:
+        requested_date = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Sana YYYY-MM-DD formatida bo'lishi kerak")
+
+    duration = 30
+    if service_id is not None:
+        service = db.query(models.Service).filter(
+            models.Service.id == service_id,
+            models.Service.clinic_id == clinic_id,
+            models.Service.active == 1,
+        ).first()
+        if service is None:
+            raise HTTPException(status_code=404, detail="Xizmat topilmadi")
+        duration_match = re.match(r"\s*(\d+)", service.duration or "")
+        if duration_match:
+            duration = int(duration_match.group(1))
+
+    # Klinika jadvali hozircha 09:00-18:00; 30 daqiqalik qadam bilan bo'sh vaqtlar.
+    appointments_query = db.query(models.Appointment).filter(
+        models.Appointment.clinic_id == clinic_id,
+        models.Appointment.date == date,
+        models.Appointment.status != models.AppointmentStatus.cancelled,
+    )
+    if service_id is not None:
+        appointments_query = appointments_query.filter(models.Appointment.service_id == service_id)
+    booked = appointments_query.all()
+
+    now = datetime.now()
+    slots = []
+    start_minute = 9 * 60
+    close_minute = 18 * 60
+    for minute in range(start_minute, close_minute - duration + 1, 30):
+        slot_start = datetime.combine(requested_date, datetime.min.time()) + timedelta(minutes=minute)
+        slot_end = slot_start + timedelta(minutes=duration)
+        if requested_date == now.date() and slot_start <= now:
+            continue
+
+        conflict = False
+        for appointment in booked:
+            try:
+                booked_start = datetime.strptime(f"{appointment.date} {appointment.time}", "%Y-%m-%d %H:%M")
+            except ValueError:
+                continue
+            booked_end = booked_start + timedelta(minutes=appointment.duration)
+            if slot_start < booked_end and booked_start < slot_end:
+                conflict = True
+                break
+        if not conflict:
+            slots.append(slot_start.strftime("%H:%M"))
+
+    return {"slots": slots}
 
 
 @router.delete(
@@ -359,11 +463,14 @@ def get_clinic(clinic_id: int, db: Session = Depends(get_db)):
         .join(models.Service, models.Doctor.service_id == models.Service.id)
         .filter(
             models.Doctor.clinic_id == clinic_id,
+            models.Doctor.is_active == 1,
             models.Service.active == 1,
         )
         .order_by(models.Doctor.id)
         .all()
     )
+
+    from .doctors import parse_work_days
 
     return {
         **schemas.ClinicOut.model_validate(clinic).model_dump(),
@@ -380,6 +487,7 @@ def get_clinic(clinic_id: int, db: Session = Depends(get_db)):
                 "price": service.price,
                 "price_from": service.price_from,
                 "duration": service.duration,
+                "work_days": parse_work_days(doctor.work_days),
             }
             for doctor, service in doctor_services
         ],

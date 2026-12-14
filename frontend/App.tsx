@@ -287,10 +287,8 @@ export default function App() {
                 <Stack.Screen name="AddDoctor">
                   {({ navigation }) => (
                     <AddDoctorScreen
-                      visible
                       navigation={navigation}
                       onClose={() => navigation.goBack()}
-                      onAddDoctor={handleAddDoctor}
                     />
                   )}
                 </Stack.Screen>

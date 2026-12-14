@@ -85,6 +85,8 @@ class Doctor(Base):
     telefon = Column(String, unique=True, nullable=False)
     experience = Column(String, nullable=True)
     photo_url = Column(String, nullable=True)
+    work_days = Column(String, nullable=True)
+    is_active = Column(Integer, default=1, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     service = relationship("Service")

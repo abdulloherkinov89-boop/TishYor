@@ -286,18 +286,13 @@ export default function ClinicProfile({
     else Alert.alert(title, 'Bu bo‘lim tez orada qo‘shiladi.');
   };
 
-  const confirmLogout = () => {
-    Alert.alert('Hisobdan chiqish', 'Haqiqatan ham chiqmoqchimisiz?', [
-      { text: 'Bekor qilish', style: 'cancel' },
-      {
-        text: 'Chiqish',
-        style: 'destructive',
-        onPress: () => {
-          onClose?.();
-          onLogout?.();
-        },
-      },
-    ]);
+  const confirmLogout = async () => {
+    try {
+      await onLogout?.();
+      onClose?.();
+    } catch (error) {
+      Alert.alert('Xatolik', 'Hisobdan chiqishda muammo yuz berdi.');
+    }
   };
 
   return (

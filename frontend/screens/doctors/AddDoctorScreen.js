@@ -1,833 +1,466 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
-  TouchableOpacity,
-  Image,
-  Linking,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  ArrowLeft,
-  BriefcaseMedical,
-  Check,
-  Clock3,
-  UserRound,
-  X,
-  ChevronDown,
-  Plus,
-  Camera,
-  Award,
-  Trash2,
-  Phone,
-} from 'lucide-react-native';
-import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { apiFetch } from '../../utils/api';
+import {
+  PHONE_PREFIX,
+  formatUzPhone,
+  parseApiError,
+  toApiUzPhone,
+} from '../../utils/phone';
+import { ArrowLeft, CheckCircle2, Copy } from 'lucide-react-native';
 
-// Narxni "550 000 so'm" ko'rinishida chiqarish
-const formatSom = (v) =>
-  `${String(Math.round(Number(v) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} so'm`;
+const DOCTOR_ENDPOINT = '/clinics/doctors';
 
-// Backend javobini ekrandagi shifokor ko'rinishiga o'tkazish
-const mapDoctor = (d) => ({
-  id: String(d.id),
-  name: d.name,
-  phone: d.telefon,
-  specialty: d.specialty,
-  price: formatSom(d.price),
-  experience: d.experience || 'Tajriba ko‘rsatilmagan',
-  photo: d.photo_url,
-});
-
-const errorText = async (res) => {
-  try {
-    const p = await res.json();
-    if (typeof p.detail === 'string') return p.detail;
-  } catch (e) {}
-  return 'So‘rovni bajarib bo‘lmadi.';
+const COLORS = {
+  background: '#F2F6F8',
+  surface: '#FFFFFF',
+  ink: '#0C1F2C',
+  muted: '#5F7280',
+  primary: '#2862ED',
+  primarySoft: '#EAF0FF',
+  success: '#0E8F5A',
+  danger: '#C8342B',
+  dangerBg: '#FCE7E5',
 };
 
-// O'zbekiston raqamlarini avtomatik formatlash funksiyasi
-const formatUzbekPhoneNumber = (text) => {
-  const cleaned = text.replace(/\D/g, '');
+const WEEKDAYS = ['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'];
 
-  let formattedNumber = cleaned;
-  if (!cleaned.startsWith('998')) {
-    if (cleaned.length > 0) {
-      formattedNumber = '998' + cleaned;
-    }
-  }
-
-  const truncated = formattedNumber.slice(0, 12);
-
-  let result = '';
-  if (truncated.length > 0) {
-    result += '+' + truncated.slice(0, 3);
-  }
-  if (truncated.length > 3) {
-    result += ' ' + truncated.slice(3, 5);
-  }
-  if (truncated.length > 5) {
-    result += ' ' + truncated.slice(5, 8);
-  }
-  if (truncated.length > 8) {
-    result += ' ' + truncated.slice(8, 10);
-  }
-  if (truncated.length > 10) {
-    result += ' ' + truncated.slice(10, 12);
-  }
-
-  return result;
-};
-
-const AddDoctorScreen = ({ visible = true, onClose, onAddDoctor, navigation }) => {
+export default function AddDoctorScreen({ onClose, navigation }) {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
-  const isSmallScreen = width <= 360;
-
-  // navigate('AddDoctor') bilan ochilganda onClose kelmaydi — orqaga qaytamiz
-  const close = onClose || (() => navigation?.goBack?.());
-
-  const [viewMode, setViewMode] = useState('empty');
-
-  const [doctors, setDoctors] = useState([]);
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [selectedSpecialtyObj, setSelectedSpecialtyObj] = useState(null);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phone, setPhone] = useState(PHONE_PREFIX);
   const [experience, setExperience] = useState('');
-  const [photoUri, setPhotoUri] = useState(null);
-  const [photoBase64, setPhotoBase64] = useState(null);
-  const [photoMime, setPhotoMime] = useState('image/jpeg');
-  const [saving, setSaving] = useState(false);
-
-  // Dropdown uchun modal holati
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-
-  // Backenddan keladigan xizmatlar (mutaxassislik + narx)
   const [services, setServices] = useState([]);
+  const [servicesLoading, setServicesLoading] = useState(true);
+  const [servicesError, setServicesError] = useState('');
+  const [service, setService] = useState(null);
+  const [workDays, setWorkDays] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [success, setSuccess] = useState(false);
+  const [createdDoctor, setCreatedDoctor] = useState(null);
 
-  const loadServices = async () => {
+  const showAlert = (title, message) => {
+    if (Platform.OS !== 'web') {
+      Alert.alert(title, message);
+    }
+  };
+
+  const loadServices = useCallback(async (isActive = () => true) => {
+    setServicesLoading(true);
+    setServicesError('');
     try {
       const res = await apiFetch('/clinics/services/me');
-      if (res?.ok) {
-        const list = await res.json();
-        setServices(list.filter((s) => s.active));
+      const data = await res.json().catch(() => []);
+      if (!res.ok) {
+        throw new Error(parseApiError(data?.detail, 'Xizmatlarni yuklab bo‘lmadi'));
       }
-    } catch (e) {}
-  };
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await apiFetch('/clinics/doctors/me');
-        if (res?.ok) {
-          const list = (await res.json()).map(mapDoctor);
-          setDoctors(list);
-          setViewMode(list.length ? 'list' : 'empty');
-        }
-      } catch (e) {}
-    })();
-    loadServices();
+      if (isActive()) {
+        const activeServices = Array.isArray(data)
+          ? data.filter((item) => item && item.active)
+          : [];
+        setServices(activeServices);
+      }
+    } catch (error) {
+      if (isActive()) {
+        setServicesError(error?.message || 'Xizmatlarni yuklab bo‘lmadi');
+      }
+    } finally {
+      if (isActive()) {
+        setServicesLoading(false);
+      }
+    }
   }, []);
 
-  const uploadPhoto = async () => {
-    const res = await apiFetch('/clinics/doctors/upload-photo', {
-      method: 'POST',
-      body: JSON.stringify({ image_base64: photoBase64, content_type: photoMime }),
-    });
-    if (!res.ok) throw new Error(await errorText(res));
-    return (await res.json()).photo_url;
-  };
+  useEffect(() => {
+    let active = true;
+    loadServices(() => active);
+    return () => {
+      active = false;
+    };
+  }, [loadServices]);
 
-  const handlePhoneChange = (text) => {
-    const formatted = formatUzbekPhoneNumber(text);
-    setPhone(formatted);
-  };
-
-  const handlePickImage = async () => {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (permissionResult.granted === false) {
-      Alert.alert("Ruxsat berilmadi", "Rasmlarni tanlash uchun galereyaga kirishga ruxsat berishingiz kerak.");
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      base64: true,
-      quality: 0.55,
-    });
-
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      const asset = result.assets[0];
-      setPhotoUri(asset.uri);
-      setPhotoBase64(asset.base64 || null);
-      setPhotoMime(asset.mimeType || 'image/jpeg');
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (saving) return;
-    const cleanName = name.trim();
-    const cleanPhone = phone.trim();
-
-    if (!cleanName || !selectedSpecialtyObj || !cleanPhone) {
-      Alert.alert('Ma’lumot yetarli emas', 'Shifokor ismi, telefon raqami va mutaxassisligini tanlang.');
-      return;
-    }
-
-    if (cleanPhone.replace(/\D/g, '').length < 12) {
-      Alert.alert('Xato telefon raqam', 'Iltimos, telefon raqamini to‘liq kiriting (+998 XX XXX XX XX).');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const photo_url = photoBase64 ? await uploadPhoto() : null;
-      const res = await apiFetch('/clinics/doctors', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: cleanName,
-          telefon: cleanPhone.replace(/\s/g, ''),
-          service_id: selectedSpecialtyObj.id,
-          experience: experience.trim() || null,
-          photo_url,
-        }),
-      });
-      if (!res.ok) throw new Error(await errorText(res));
-
-      const saved = mapDoctor(await res.json());
-      await onAddDoctor?.(saved);
-      setDoctors((prev) => [saved, ...prev]);
-
-      setName('');
-      setPhone('');
-      setSelectedSpecialtyObj(null);
-      setExperience('');
-      setPhotoUri(null);
-      setPhotoBase64(null);
-      setViewMode('list');
-    } catch (error) {
-      Alert.alert('Saqlanmadi', error?.message || 'Shifokorni saqlashda xatolik yuz berdi. Qayta urinib ko‘ring.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDeleteDoctor = (id) => {
-    Alert.alert(
-      "O'chirish",
-      "Haqiqatan ham ushbu shifokorni o'chirmoqchimisiz?",
-      [
-        { text: "Bekor qilish", style: "cancel" },
-        {
-          text: "O'chirish",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const res = await apiFetch(`/clinics/doctors/${id}`, { method: 'DELETE' });
-              if (!res.ok) throw new Error(await errorText(res));
-              const updated = doctors.filter((doc) => doc.id !== id);
-              setDoctors(updated);
-              if (updated.length === 0) {
-                setViewMode('empty');
-              }
-            } catch (e) {
-              Alert.alert('Xatolik', e?.message || 'Shifokorni o‘chirib bo‘lmadi.');
-            }
-          },
-        },
-      ]
+  const toggleDay = (day) => {
+    setFormError('');
+    setWorkDays((current) =>
+      current.includes(day) ? current.filter((item) => item !== day) : [...current, day],
     );
   };
 
-  const handleCall = (phoneNumber) => {
-    if (phoneNumber) {
-      const rawNumber = phoneNumber.replace(/\s+/g, '');
-      Linking.openURL(`tel:${rawNumber}`);
+  const handlePhoneChange = (text) => {
+    setPhone(formatUzPhone(text));
+    if (formError) setFormError('');
+  };
+
+  const handlePhoneFocus = () => {
+    if (!phone.startsWith('+998')) {
+      setPhone(PHONE_PREFIX);
     }
   };
 
-  return (
-    <Modal
-      animationType="slide"
-      transparent={false}
-      visible={visible}
-      onRequestClose={close}
-      statusBarTranslucent
-    >
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
-        <View style={styles.topBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Ortga"
-            onPress={() => {
-              if (viewMode === 'form') setViewMode(doctors.length > 0 ? 'list' : 'empty');
-              else close();
-            }}
-            style={styles.backButton}
-          >
-            <ArrowLeft size={20} color="#12313A" />
-          </Pressable>
-          <Text style={styles.topTitle}>Klinika shifokorlari</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Yopish" onPress={close} style={styles.closeButton}>
-            <X size={19} color="#647780" />
-          </Pressable>
+  const handleExperienceChange = (text) => {
+    const digitsOnly = String(text || '').replace(/\D/g, '');
+    setExperience(digitsOnly);
+    if (formError) setFormError('');
+  };
+
+  const handleSubmit = async () => {
+    setFormError('');
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    const cleanPhone = toApiUzPhone(phone);
+
+    if (!cleanFirst || !cleanLast) {
+      const msg = 'Ism va familiyani kiriting.';
+      setFormError(msg);
+      showAlert('Xatolik', msg);
+      return;
+    }
+
+    if (!cleanPhone) {
+      const msg = 'Telefon raqamini to‘liq kiriting (+998 XX XXX XX XX).';
+      setFormError(msg);
+      showAlert('Xatolik', msg);
+      return;
+    }
+
+    if (!service) {
+      const msg = 'Klinikadagi xizmatlardan birini tanlang.';
+      setFormError(msg);
+      showAlert('Xatolik', msg);
+      return;
+    }
+
+    if (workDays.length === 0) {
+      const msg = 'Kamida bitta ish kunini tanlang.';
+      setFormError(msg);
+      showAlert('Xatolik', msg);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await apiFetch(DOCTOR_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: `${cleanFirst} ${cleanLast}`,
+          telefon: cleanPhone,
+          service_id: Number(service.id),
+          experience: experience.trim() || null,
+          photo_url: null,
+          work_days: workDays,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(parseApiError(data?.detail || data?.message, 'Shifokor qo‘shilmadi'));
+      }
+      setCreatedDoctor(data);
+      setSuccess(true);
+    } catch (error) {
+      const msg = error?.message || 'Shifokor qo‘shilmadi';
+      setFormError(msg);
+      showAlert('Xatolik', msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    const value = createdDoctor?.telefon || toApiUzPhone(phone) || phone;
+    await Clipboard.setStringAsync(value);
+    showAlert('Nusxalandi', 'Telefon raqam nusxalandi');
+  };
+
+  const goBack = () => {
+    if (navigation?.canGoBack?.()) {
+      navigation.goBack();
+    } else if (navigation) {
+      navigation.navigate('ClinicHome');
+    } else {
+      onClose?.();
+    }
+  };
+
+  if (success && createdDoctor) {
+    const formattedCreatedPhone = createdDoctor.telefon
+      ? formatUzPhone(createdDoctor.telefon)
+      : phone;
+    const savedDays = Array.isArray(createdDoctor.work_days) && createdDoctor.work_days.length > 0
+      ? createdDoctor.work_days.join(', ')
+      : workDays.join(', ');
+
+    return (
+      <View style={[styles.successWrap, { paddingTop: insets.top + 32 }]}>
+        <StatusBar barStyle="dark-content" />
+        <View style={styles.successIconWrap}>
+          <CheckCircle2 size={64} color={COLORS.success} />
         </View>
-
-        <KeyboardAvoidingView
-          style={styles.content}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
-        >
-          {/* 1. BO'SH HOLAT */}
-          {viewMode === 'empty' && (
-            <View style={styles.emptyContainer}>
-              <View style={styles.emptyIconBox}>
-                <BriefcaseMedical size={38} color="#0E7C86" />
-              </View>
-              <Text style={styles.emptyTitle}>Hali shifokor qo‘shilmagan</Text>
-              <Text style={styles.emptySubtitle}>
-                Klinika jamoasini shakllantirish uchun pastdagi tugmani bosing va mutaxassis qo‘shing.
-              </Text>
-            </View>
-          )}
-
-          {/* 2. SHIFOKORLAR RO'YXATI */}
-          {viewMode === 'list' && (
-            <ScrollView
-              contentContainerStyle={[styles.scrollContent, { paddingBottom: 140 }]}
-              showsVerticalScrollIndicator={false}
-            >
-              <View style={styles.listHeaderRow}>
-                <View>
-                  <Text style={styles.sectionHeaderTitle}>Jamoa a'zolari</Text>
-                  <Text style={styles.sectionSubtitle}>Mavjud mutaxassislar ro'yxati</Text>
-                </View>
-                <View style={styles.badgeContainer}>
-                  <Text style={styles.listCountBadge}>{doctors.length} nafar</Text>
-                </View>
-              </View>
-
-              {doctors.map((doc) => (
-                <View key={doc.id} style={styles.doctorItemCard}>
-                  {/* Yuqori qator: Avatar, Ism, Tel, Tajriba + O'chirish tugmasi */}
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.docLeftSection}>
-                      <View style={styles.avatarWrapper}>
-                        {doc.photo ? (
-                          <Image source={{ uri: doc.photo }} style={styles.docAvatarImage} />
-                        ) : (
-                          <View style={styles.docAvatar}>
-                            <UserRound size={26} color="#0E7C86" />
-                          </View>
-                        )}
-                      </View>
-
-                      <View style={styles.docInfo}>
-                        <Text style={styles.docName} numberOfLines={1} ellipsizeMode="tail">
-                          {doc.name}
-                        </Text>
-
-                        <TouchableOpacity
-                          style={styles.phoneRow}
-                          onPress={() => handleCall(doc.phone)}
-                          activeOpacity={0.7}
-                        >
-                          <Phone size={13} color="#0E7C86" />
-                          <Text style={styles.docPhone} numberOfLines={1} ellipsizeMode="tail">
-                            {doc.phone}
-                          </Text>
-                        </TouchableOpacity>
-
-                        <View style={styles.experienceRow}>
-                          <Clock3 size={13} color="#82949B" />
-                          <Text style={styles.docExperience} numberOfLines={1} ellipsizeMode="tail">
-                            Tajriba: {doc.experience}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-
-                    <TouchableOpacity
-                      style={styles.deleteButton}
-                      onPress={() => handleDeleteDoctor(doc.id)}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    >
-                      <Trash2 size={18} color="#E53935" />
-                    </TouchableOpacity>
-                  </View>
-
-                  {/* Pastki qator: Mutaxassislik va Narx */}
-                  <View style={styles.cardBottomRow}>
-                    <View style={styles.specialtyBadge}>
-                      <Award size={13} color="#0E7C86" style={{ marginRight: 4 }} />
-                      <Text style={styles.docSpecialty} numberOfLines={2} ellipsizeMode="tail">
-                        {doc.specialty}
-                      </Text>
-                    </View>
-                    <View style={styles.priceBadge}>
-                      <Text style={styles.docPriceText} numberOfLines={1} ellipsizeMode="tail">
-                        {doc.price}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-          )}
-
-          {/* 3. DOKTOR QO'SHISH FORMASI */}
-          {viewMode === 'form' && (
-            <ScrollView
-              contentContainerStyle={[styles.scrollContent, { paddingBottom: 140 }]}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <View style={[styles.formCard, isSmallScreen && { padding: 12 }]}>
-                <Text style={styles.sectionTitle}>Shifokor ma’lumotlari</Text>
-
-                <View style={styles.photoUploadContainer}>
-                  <TouchableOpacity style={styles.photoBox} onPress={handlePickImage} activeOpacity={0.8}>
-                    {photoUri ? (
-                      <Image source={{ uri: photoUri }} style={styles.uploadedImage} />
-                    ) : (
-                      <View style={styles.photoPlaceholder}>
-                        <Camera size={24} color="#0E7C86" />
-                      </View>
-                    )}
-                    <View style={styles.cameraBadge}>
-                      <Plus size={12} color="#FFFFFF" />
-                    </View>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={handlePickImage}>
-                    <Text style={styles.photoUploadText}>
-                      {photoUri ? "Rasmni o'zgartirish" : "Doktor rasmini yuklash"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* ISM-FAMILIYA */}
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Ism-familiya <Text style={styles.required}>*</Text></Text>
-                  <View style={styles.inputWrap}>
-                    <UserRound size={18} color="#82949B" />
-                    <TextInput
-                      value={name}
-                      onChangeText={setName}
-                      placeholder="Masalan, Aziz Karimov"
-                      placeholderTextColor="#9AABB0"
-                      style={styles.input}
-                      autoCapitalize="words"
-                    />
-                  </View>
-                </View>
-
-                {/* TELEFON RAQAM */}
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Telefon raqami <Text style={styles.required}>*</Text></Text>
-                  <View style={styles.inputWrap}>
-                    <Phone size={18} color="#82949B" />
-                    <TextInput
-                      value={phone}
-                      onChangeText={handlePhoneChange}
-                      placeholder="+998 90 123 45 67"
-                      placeholderTextColor="#9AABB0"
-                      style={styles.input}
-                      keyboardType="number-pad"
-                      maxLength={17}
-                    />
-                  </View>
-                </View>
-
-                {/* MUTAXASSISLIK SELECTOR */}
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Mutaxassisligi va narxi <Text style={styles.required}>*</Text></Text>
-                  <TouchableOpacity
-                    style={styles.inputWrap}
-                    onPress={() => { loadServices(); setDropdownOpen(true); }}
-                    activeOpacity={0.8}
-                  >
-                    <BriefcaseMedical size={18} color="#82949B" />
-                    <Text
-                      style={[styles.inputDropdownText, !selectedSpecialtyObj && { color: '#9AABB0' }]}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      {selectedSpecialtyObj ? `${selectedSpecialtyObj.name} (${formatSom(selectedSpecialtyObj.price)})` : 'Mutaxassislikni tanlang'}
-                    </Text>
-                    <ChevronDown size={18} color="#82949B" />
-                  </TouchableOpacity>
-                </View>
-
-                {/* TAJRIBA */}
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Tajriba <Text style={styles.optional}>(ixtiyoriy)</Text></Text>
-                  <View style={styles.inputWrap}>
-                    <Clock3 size={18} color="#82949B" />
-                    <TextInput
-                      value={experience}
-                      onChangeText={setExperience}
-                      placeholder="Masalan, 5 yil"
-                      placeholderTextColor="#9AABB0"
-                      style={styles.input}
-                    />
-                  </View>
-                </View>
-              </View>
-            </ScrollView>
-          )}
-
-          {/* PASTKI TUGMA */}
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            {viewMode === 'form' ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleSubmit}
-                disabled={saving}
-                style={({ pressed }) => [styles.submitButton, (pressed || saving) && styles.submitPressed]}
-              >
-                {saving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Check size={19} color="#FFFFFF" />}
-                <Text style={styles.submitText}>{saving ? 'Saqlanmoqda...' : 'Saqlash'}</Text>
-              </Pressable>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => { loadServices(); setViewMode('form'); }}
-                style={({ pressed }) => [styles.submitButton, pressed && styles.submitPressed]}
-              >
-                <Plus size={19} color="#FFFFFF" />
-                <Text style={styles.submitText}>Yangi doktor qo‘shish</Text>
-              </Pressable>
-            )}
+        <View style={styles.successTextWrap}>
+          <Text style={styles.successTitle}>Shifokor qo‘shildi!</Text>
+          <Text style={styles.successText}>
+            {createdDoctor.name} klinika jamoangizga qo‘shildi.
+          </Text>
+        </View>
+        <View style={styles.formGroup}>
+          <Text style={styles.label}>Telefon raqami</Text>
+          <View style={styles.copyRow}>
+            <Text style={[styles.input, styles.copyInput]}>{formattedCreatedPhone}</Text>
+            <Pressable onPress={handleCopy} style={styles.copyButton}>
+              <Copy size={20} color={COLORS.primary} />
+            </Pressable>
           </View>
-        </KeyboardAvoidingView>
-
-        {/* MUTAXASSISLIK VA NARXNI TANLASH UCHUN MODAL POPUP */}
-        <Modal
-          visible={dropdownOpen}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={() => setDropdownOpen(false)}
-        >
-          <TouchableOpacity
-            style={styles.modalOverlay}
-            activeOpacity={1}
-            onPress={() => setDropdownOpen(false)}
-          >
-            <View style={[styles.modalContent, { maxHeight: height * 0.6 }]}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Mutaxassislik va narx</Text>
-                <TouchableOpacity onPress={() => setDropdownOpen(false)}>
-                  <X size={20} color="#647780" />
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {services.length === 0 && (
-                  <Text style={{ color: '#687C84', fontSize: 13, textAlign: 'center', padding: 18 }}>
-                    Hali xizmat qo‘shilmagan. Avval “Xizmatlar va narxlar” bo‘limida xizmat qo‘shing.
-                  </Text>
-                )}
-                {services.map((item) => {
-                  const isSelected = selectedSpecialtyObj?.id === item.id;
-                  return (
-                    <TouchableOpacity
-                      key={item.id}
-                      style={[styles.modalOption, isSelected && styles.modalOptionSelected]}
-                      onPress={() => {
-                        setSelectedSpecialtyObj(item);
-                        setDropdownOpen(false);
-                      }}
-                    >
-                      <Text
-                        style={[styles.modalOptionText, isSelected && styles.modalOptionTextSelected]}
-                        numberOfLines={2}
-                        ellipsizeMode="tail"
-                      >
-                        {item.name}
-                      </Text>
-                      
-                      <View style={styles.modalPriceBadge}>
-                        <Text style={styles.modalPriceBadgeText} numberOfLines={1} ellipsizeMode="tail">
-                          {formatSom(item.price)}
-                        </Text>
-                      </View>
-                      
-                      {isSelected && <Check size={18} color="#0E7C86" style={{ marginLeft: 8, flexShrink: 0 }} />}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+        </View>
+        {!!savedDays && (
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Ish kunlari</Text>
+            <View style={[styles.input, styles.readonlyInput]}>
+              <Text style={styles.readonlyText}>{savedDays}</Text>
             </View>
-          </TouchableOpacity>
-        </Modal>
-
+          </View>
+        )}
+        <Pressable style={[styles.button, styles.successButton]} onPress={goBack}>
+          <Text style={styles.buttonText}>Shifokorlar ro‘yxatiga qaytish</Text>
+        </Pressable>
       </View>
-    </Modal>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={{
+        paddingTop: insets.top + 16,
+        paddingHorizontal: 18,
+        paddingBottom: 32,
+      }}
+      keyboardShouldPersistTaps="handled"
+    >
+      <StatusBar barStyle="dark-content" />
+      <Pressable onPress={goBack} style={styles.backButton}>
+        <ArrowLeft size={22} color={COLORS.ink} />
+        <Text style={styles.backText}>Ortga</Text>
+      </Pressable>
+
+      <Text style={styles.sectionTitle}>Yangi shifokor</Text>
+      <Text style={styles.sectionSubtitle}>Shifokor ma’lumotlarini kiriting.</Text>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Ism</Text>
+        <TextInput
+          style={styles.input}
+          value={firstName}
+          onChangeText={(text) => {
+            setFirstName(text);
+            if (formError) setFormError('');
+          }}
+          placeholder="Ism"
+          placeholderTextColor="#94A3B8"
+        />
+      </View>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Familiya</Text>
+        <TextInput
+          style={styles.input}
+          value={lastName}
+          onChangeText={(text) => {
+            setLastName(text);
+            if (formError) setFormError('');
+          }}
+          placeholder="Familiya"
+          placeholderTextColor="#94A3B8"
+        />
+      </View>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Telefon raqami</Text>
+        <TextInput
+          style={styles.input}
+          value={phone}
+          onChangeText={handlePhoneChange}
+          onFocus={handlePhoneFocus}
+          placeholder="+998 90 123 45 67"
+          placeholderTextColor="#94A3B8"
+          keyboardType="phone-pad"
+          inputMode="tel"
+          autoComplete="tel"
+          textContentType="telephoneNumber"
+          maxLength={17}
+        />
+      </View>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Yillik tajriba (yil)</Text>
+        <TextInput
+          style={styles.input}
+          value={experience}
+          onChangeText={handleExperienceChange}
+          placeholder="Masalan: 10"
+          placeholderTextColor="#94A3B8"
+          keyboardType="number-pad"
+          inputMode="numeric"
+          maxLength={2}
+        />
+      </View>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Klinikadagi xizmatlar</Text>
+        {servicesLoading ? (
+          <View style={styles.servicesStatusRow}>
+            <ActivityIndicator size="small" color={COLORS.primary} />
+            <Text style={styles.emptyText}>Xizmatlar yuklanmoqda...</Text>
+          </View>
+        ) : servicesError ? (
+          <View style={styles.servicesErrorBox}>
+            <Text style={styles.servicesErrorText}>{servicesError}</Text>
+            <Pressable onPress={() => loadServices()} style={styles.retryButton}>
+              <Text style={styles.retryButtonText}>Qayta yuklash</Text>
+            </Pressable>
+          </View>
+        ) : services.length === 0 ? (
+          <Text style={styles.emptyText}>Avval klinika xizmatini qo‘shing.</Text>
+        ) : services.map((item) => {
+          const selected = service?.id === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              style={[styles.serviceSelect, selected && styles.serviceSelectActive]}
+              onPress={() => {
+                setService(item);
+                if (formError) setFormError('');
+              }}
+            >
+              <Text style={styles.serviceSelectText}>{item.name} - {item.price} so‘m</Text>
+              {selected && <Text style={styles.selectedText}>Tanlangan</Text>}
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={styles.formGroup}>
+        <Text style={styles.label}>Ish kunlari</Text>
+        <View style={styles.daysRow}>
+          {WEEKDAYS.map((day) => {
+            const selected = workDays.includes(day);
+            return (
+              <Pressable
+                key={day}
+                style={[styles.dayButton, selected && styles.dayButtonActive]}
+                onPress={() => toggleDay(day)}
+              >
+                <Text style={[styles.dayText, selected && styles.dayTextActive]}>{day}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {!!formError && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{formError}</Text>
+        </View>
+      )}
+
+      <Pressable style={[styles.button, loading && styles.buttonDisabled]} onPress={handleSubmit} disabled={loading}>
+        <Text style={styles.buttonText}>{loading ? 'Yuborilmoqda...' : 'Shifokor qo‘shish'}</Text>
+      </Pressable>
+    </ScrollView>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#F4F7F8' },
-  topBar: {
-    minHeight: 58,
-    paddingHorizontal: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E7EEF0',
-  },
-  backButton: { width: 38, height: 38, alignItems: 'flex-start', justifyContent: 'center' },
-  closeButton: { width: 38, height: 38, alignItems: 'flex-end', justifyContent: 'center' },
-  topTitle: { color: '#12313A', fontSize: 16, fontWeight: '800' },
-  content: { flex: 1 },
-  scrollContent: { padding: 18 },
-
-  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30 },
-  emptyIconBox: { width: 80, height: 80, borderRadius: 28, backgroundColor: '#E2F3F2', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  emptyTitle: { color: '#12313A', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 8 },
-  emptySubtitle: { color: '#687C84', fontSize: 13, textAlign: 'center', lineHeight: 20 },
-
-  // List Styles
-  listHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  sectionHeaderTitle: { color: '#12313A', fontSize: 18, fontWeight: '800' },
-  sectionSubtitle: { color: '#7D8E95', fontSize: 12, fontWeight: '500', marginTop: 2 },
-  badgeContainer: {
-    backgroundColor: '#E0F2F1',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  listCountBadge: { color: '#0E7C86', fontSize: 12, fontWeight: '700' },
-
-  doctorItemCard: {
-    backgroundColor: '#FFFFFF',
-    padding: 14,
-    borderRadius: 18,
-    marginBottom: 12,
+  page: { flex: 1, backgroundColor: COLORS.background },
+  backButton: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
+  backText: { color: COLORS.ink, fontSize: 16, fontWeight: '600' },
+  sectionTitle: { color: COLORS.ink, fontSize: 24, fontWeight: '800', marginBottom: 4 },
+  sectionSubtitle: { color: COLORS.muted, fontSize: 12.5, marginBottom: 18 },
+  formGroup: { marginBottom: 16 },
+  label: { color: COLORS.ink, fontSize: 14, fontWeight: '600', marginBottom: 8 },
+  input: {
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    color: COLORS.ink,
+    fontSize: 15,
     borderWidth: 1,
-    borderColor: '#E6ECEE',
-    shadowColor: '#0A2540',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: '#E6EDF1',
   },
-  cardTopRow: {
+  readonlyInput: { justifyContent: 'center' },
+  readonlyText: { color: COLORS.ink, fontSize: 15 },
+  copyRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  copyInput: { flex: 1, height: 48, paddingVertical: 13 },
+  copyButton: { width: 48, height: 48, borderRadius: 12, backgroundColor: COLORS.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  serviceSelect: {
+    minHeight: 48,
+    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E6EDF1',
+    marginBottom: 8,
   },
-  cardBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    borderTopColor: '#F0F4F5',
-    paddingTop: 10,
+  serviceSelectActive: { borderColor: COLORS.primary, borderWidth: 2 },
+  serviceSelectText: { flex: 1, color: COLORS.ink, fontSize: 14 },
+  selectedText: { color: COLORS.primary, fontWeight: '700' },
+  emptyText: { color: COLORS.muted, fontSize: 13 },
+  servicesStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  servicesErrorBox: {
+    borderRadius: 12,
+    backgroundColor: COLORS.dangerBg,
+    padding: 12,
     gap: 8,
   },
-  docLeftSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
-    marginRight: 8,
-  },
-  avatarWrapper: {
-    position: 'relative',
-    marginRight: 12,
-    flexShrink: 0,
-  },
-  docAvatar: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
-    backgroundColor: '#E6F4F3',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#CCE7E5',
-  },
-  docAvatarImage: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
-  },
-  docInfo: { flex: 1, minWidth: 0 },
-  docName: { color: '#12313A', fontSize: 15, fontWeight: '700', marginBottom: 4 },
-
-  specialtyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
-  },
-  docSpecialty: { color: '#0E7C86', fontSize: 12, fontWeight: '700', flexShrink: 1 },
-  priceBadge: {
-    backgroundColor: '#E0F2F1',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    flexShrink: 0,
-  },
-  docPriceText: { color: '#0E7C86', fontSize: 12, fontWeight: '800' },
-
-  phoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 3,
-  },
-  docPhone: { color: '#0E7C86', fontSize: 12, fontWeight: '600', marginLeft: 4 },
-  experienceRow: { flexDirection: 'row', alignItems: 'center' },
-  docExperience: { color: '#7D8E95', fontSize: 12, fontWeight: '500', marginLeft: 4 },
-
-  deleteButton: {
-    padding: 8,
-    backgroundColor: '#FDF2F2',
-    borderRadius: 10,
-    flexShrink: 0,
-  },
-
-  // Form Styles
-  formCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: '#E4ECEE',
-  },
-  sectionTitle: { color: '#18343D', fontSize: 15, fontWeight: '800', marginBottom: 16 },
-
-  photoUploadContainer: { alignItems: 'center', marginBottom: 20 },
-  photoBox: { width: 80, height: 80, borderRadius: 28, backgroundColor: '#F2F6F8', justifyContent: 'center', alignItems: 'center', position: 'relative', marginBottom: 8, borderWidth: 1, borderColor: '#DCE6E8' },
-  photoPlaceholder: { width: 80, height: 80, borderRadius: 28, backgroundColor: '#E6F4F3', justifyContent: 'center', alignItems: 'center' },
-  uploadedImage: { width: 80, height: 80, borderRadius: 28 },
-  cameraBadge: { position: 'absolute', right: -2, bottom: -2, backgroundColor: '#0E7C86', width: 24, height: 24, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
-  photoUploadText: { color: '#0E7C86', fontSize: 12, fontWeight: '700' },
-
-  fieldGroup: { marginBottom: 16 },
-  label: { color: '#334D56', fontSize: 12, fontWeight: '700', marginBottom: 8 },
-  required: { color: '#D34D43' },
-  optional: { color: '#91A1A6', fontWeight: '500' },
-  inputWrap: {
-    minHeight: 50,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: '#DCE6E8',
-    paddingHorizontal: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FBFDFD',
-  },
-  input: { flex: 1, paddingVertical: 12, paddingLeft: 10, color: '#17303F', fontSize: 14 },
-  inputDropdownText: { flex: 1, paddingLeft: 10, color: '#17303F', fontSize: 14, fontWeight: '600' },
-
-  // MODAL OVERLAY STYLES
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(18, 49, 58, 0.4)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  modalContent: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F4F5',
-  },
-  modalTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#12313A',
-  },
-  modalOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
+  servicesErrorText: { color: COLORS.danger, fontSize: 13, fontWeight: '600' },
+  retryButton: {
+    alignSelf: 'flex-start',
     paddingHorizontal: 12,
-    borderRadius: 12,
-    marginBottom: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F7FAFA',
-  },
-  modalOptionSelected: {
-    backgroundColor: '#E6F4F3',
-  },
-  modalOptionText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#12313A',
-    flex: 1,
-    flexShrink: 1,
-    marginRight: 8,
-  },
-  modalOptionTextSelected: {
-    color: '#0E7C86',
-  },
-  modalPriceBadge: {
-    backgroundColor: '#E0F2F1',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 6,
     borderRadius: 8,
-    flexShrink: 0,
+    backgroundColor: COLORS.surface,
   },
-  modalPriceBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#0E7C86',
+  retryButtonText: { color: COLORS.primary, fontSize: 13, fontWeight: '700' },
+  daysRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dayButton: { minWidth: 46, height: 38, borderRadius: 9, backgroundColor: COLORS.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  dayButtonActive: { backgroundColor: COLORS.primary },
+  dayText: { color: COLORS.primary, fontWeight: '700' },
+  dayTextActive: { color: '#FFFFFF' },
+  errorBox: {
+    borderRadius: 12,
+    backgroundColor: COLORS.dangerBg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
   },
-
-  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 18, paddingTop: 12, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E4ECEE', zIndex: 10 },
-  submitButton: {
-    minHeight: 52,
-    borderRadius: 15,
-    backgroundColor: '#0E7C86',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-  },
-  submitPressed: { opacity: 0.88, transform: [{ scale: 0.99 }] },
-  submitReleased: { opacity: 1 },
-  submitText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  errorText: { color: COLORS.danger, fontSize: 13, fontWeight: '600' },
+  button: { minHeight: 52, borderRadius: 15, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  buttonDisabled: { opacity: 0.7 },
+  buttonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  successWrap: { flex: 1, backgroundColor: COLORS.background, paddingHorizontal: 18 },
+  successIconWrap: { alignItems: 'center', marginBottom: 24 },
+  successTextWrap: { alignItems: 'center', marginBottom: 32 },
+  successTitle: { color: COLORS.ink, fontSize: 20, fontWeight: '800' },
+  successText: { color: COLORS.muted, fontSize: 14, textAlign: 'center', lineHeight: 20 },
+  successButton: { marginTop: 24 },
 });
-
-export default AddDoctorScreen;

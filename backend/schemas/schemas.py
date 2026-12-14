@@ -96,6 +96,11 @@ class ClinicStats(BaseModel):
     patients_served: int
     rating: str
     doctors_count: int
+    today_appointments: int = 0
+    new_requests: int = 0
+    monthly_income: float = 0
+    latest_appointment: dict | None = None
+    expanded_field: Optional[str] = None  # yangi qo'shilgan maydon
 
 
 class ClinicOut(BaseModel):
@@ -151,8 +156,15 @@ class DoctorCreate(BaseModel):
     name: str
     telefon: str
     service_id: int
-    experience: Optional[str] = None
+    experience: Optional[str | int] = None
     photo_url: Optional[str] = None
+    work_days: list[str] = Field(default_factory=list)
+
+
+class DoctorUpdate(BaseModel):
+    is_active: Optional[bool] = None
+    work_days: Optional[list[str]] = None
+    experience: Optional[str | int] = None
 
 
 class DoctorOut(BaseModel):
@@ -165,6 +177,8 @@ class DoctorOut(BaseModel):
     service_id: int
     specialty: str   # xizmat nomi
     price: float     # xizmat narxi (so'm)
+    work_days: list[str] = Field(default_factory=list)
+    is_active: bool = True
 
 
 class PublicDoctorOut(BaseModel):
@@ -178,6 +192,7 @@ class PublicDoctorOut(BaseModel):
     price: float
     price_from: bool = False
     duration: Optional[str] = None
+    work_days: list[str] = Field(default_factory=list)
 
 
 class ClinicDetailOut(ClinicOut):
@@ -212,3 +227,8 @@ class AppointmentOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class AppointmentUpdate(BaseModel):
+    status: Optional[str] = None
+    doctor_id: Optional[int] = None

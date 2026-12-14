@@ -138,10 +138,99 @@ def get_my_appointments(
     return db.query(models.Appointment).filter(models.Appointment.user_id == user.id).order_by(models.Appointment.created_at.desc()).all()
 
 
-@alias_router.post("/qabulga_yozilish", response_model=schemas.AppointmentOut, status_code=status.HTTP_201_CREATED, summary="Qabulga yozilish")
-def qabulga_yozilish_alias(
-    data: schemas.AppointmentCreate,
+@router.get("/clinic/me", summary="Klinika uchun qabullar")
+def get_clinic_appointments(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ):
-    return create_appointment(data, credentials, db)
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Yaroqli Bearer token talab qilinadi")
+    payload = decode_access_token(credentials.credentials)
+    if not payload or payload.get("role") != "clinic":
+        raise HTTPException(status_code=403, detail="Faqat klinika hisobi uchun ruxsat berilgan")
+    try:
+        clinic_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Yaroqli token talab qilinadi")
+
+    appointments = (
+        db.query(models.Appointment)
+        .filter(models.Appointment.clinic_id == clinic_id)
+        .order_by(models.Appointment.created_at.desc())
+        .all()
+    )
+    result = []
+    for appointment in appointments:
+        service = db.query(models.Service).filter(models.Service.id == appointment.service_id).first()
+        doctor = db.query(models.Doctor).filter(models.Doctor.id == appointment.doctor_id).first() if appointment.doctor_id else None
+        result.append({
+            "id": appointment.id,
+            "user_id": appointment.user_id,
+            "clinic_id": appointment.clinic_id,
+            "service_id": appointment.service_id,
+            "doctor_id": appointment.doctor_id,
+            "date": appointment.date,
+            "time": appointment.time,
+            "duration": appointment.duration,
+            "price": appointment.price,
+            "patient_name": appointment.patient_name,
+            "patient_phone": appointment.patient_phone,
+            "status": appointment.status.value if hasattr(appointment.status, "value") else str(appointment.status),
+            "created_at": appointment.created_at,
+            "service_name": service.name if service else None,
+            "doctor_name": doctor.name if doctor else None,
+        })
+    return result
+
+
+@router.patch("/clinic/me/{appointment_id}", summary="Qabul holatini yangilash")
+def update_clinic_appointment(
+    appointment_id: int,
+    data: schemas.AppointmentUpdate,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+):
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Yaroqli Bearer token talab qilinadi")
+    payload = decode_access_token(credentials.credentials)
+    if not payload or payload.get("role") != "clinic":
+        raise HTTPException(status_code=403, detail="Faqat klinika hisobi uchun ruxsat berilgan")
+    try:
+        clinic_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Yaroqli token talab qilinadi")
+
+    appointment = db.query(models.Appointment).filter(
+        models.Appointment.id == appointment_id,
+        models.Appointment.clinic_id == clinic_id,
+    ).first()
+    if appointment is None:
+        raise HTTPException(status_code=404, detail="Qabul topilmadi")
+
+    if data.status is not None:
+        status_map = {
+            "pending": models.AppointmentStatus.pending,
+            "new": models.AppointmentStatus.pending,
+            "approved": models.AppointmentStatus.approved,
+            "confirmed": models.AppointmentStatus.approved,
+            "cancelled": models.AppointmentStatus.cancelled,
+            "completed": models.AppointmentStatus.completed,
+            "done": models.AppointmentStatus.completed,
+        }
+        if data.status not in status_map:
+            raise HTTPException(status_code=400, detail="Noto'g'ri qabul holati")
+        appointment.status = status_map[data.status]
+
+    if data.doctor_id is not None:
+        doctor = db.query(models.Doctor).filter(
+            models.Doctor.id == data.doctor_id,
+            models.Doctor.clinic_id == clinic_id,
+            models.Doctor.service_id == appointment.service_id,
+        ).first()
+        if doctor is None:
+            raise HTTPException(status_code=400, detail="Shifokor ushbu xizmatga mos emas")
+        appointment.doctor_id = doctor.id
+
+    db.commit()
+    db.refresh(appointment)
+    return {"id": appointment.id, "status": appointment.status.value, "doctor_id": appointment.doctor_id}
